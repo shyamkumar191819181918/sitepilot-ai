@@ -1,5 +1,27 @@
 # Changelog
 
+## Stage 4 — Fix Approval Centre (2026-12-26)
+- Added canonical Stage 4 domain types (`src/types/domain.ts`) and strict Zod schemas (`src/lib/validation/schemas.ts`) supporting MVP `recommendation` and `code_snippet` proposal types only (no `repository_patch`), `MAX_FIX_PATCH_CHARS` (`16,000`), `MAX_FIX_ORIGINAL_SNIPPET_CHARS` (`4,000`), `MAX_FIX_COMMENT_CHARS` (`1,000`), and `.strict()` review request schemas rejecting client-supplied user IDs.
+- Added canonical server-side SHA-256 patch hashing and constant-time verification (`src/lib/fixes/patch-hash.ts`: `computeCanonicalPatchHash`, `verifyPatchHash`).
+- Extended AI provider layer (`src/lib/ai/types.ts`, `src/lib/ai/prompt-builder.ts`, `src/lib/ai/gemini-adapter.ts`, `src/lib/ai/provider-adapter.ts`) with `generateFixProposal`, strict `AI_FIX_PROPOSAL_JSON_SCHEMA`, prompt-injection boundaries, `verifyFixProposalGrounding` (pinning source/selector to scanner data or `null`, rejecting applied-fix claims and unsupported numeric claims, always setting `isIllustrative: true`), and deterministic `RuleBasedExplanationAdapter` fallback.
+- Added `fixGenerateBurstLimiter` (`5 / 60s`) and `fixReviewBurstLimiter` (`15 / 60s`) in `src/lib/security/rate-limiter.ts`.
+- Added `src/lib/db/fix-repository.ts` (`FixConflictError`, `FixProposalRepository` interface with atomic `transitionProposalWithReview`, honest `DatabaseNotConfiguredError` guard — zero Firestore or mock persistence).
+- Added `src/lib/fixes/fix-service.ts` (`FixProposalService`) enforcing `PENDING_APPROVAL` initial status, state-machine transitions (`PENDING_APPROVAL -> APPROVED | REJECTED`, confirmed `APPROVED -> REJECTED` Revoke with reason, confirmed `REJECTED -> PENDING_APPROVAL` Reopen with reason), immutable review history, patch-hash integrity, quota fallback, and `appliedToExternalSite: false`.
+- Added `src/lib/fixes/route-errors.ts` and 7 API route handlers: `GET`/`POST /api/findings/[id]/fix`, `GET /api/fixes`, `GET /api/fixes/[id]`, `POST /api/fixes/[id]/approve`, `POST /api/fixes/[id]/reject` (reject & revoke), and `POST /api/fixes/[id]/reopen` (dedicated reopen route).
+- Added additive planning DDL migration `sql/migrations/0002_fix_approval_hardening.sql` (unexecuted; `0001_initial_schema.sql` preserved unmodified).
+- Built Fix Approval Centre UI (`src/features/fixes/*`, `/dashboard/fixes`, `/dashboard/fixes/[id]`), added `Fixes` nav link (`src/components/layout/dashboard-shell.tsx`), mounted `CreateFixButton` on `/dashboard/scans/[id]`, and updated `/api/health` (`stage: 'stage-4-fix-approval-centre'`).
+- Added Stage 4 tests: `tests/unit/fix-workflow.test.ts`, `tests/unit/fix-api-routes.test.ts`, and `tests/unit/fix-ui-components.test.ts`.
+- **Security Audit Corrections:**
+  - Switched all FK chains reaching `fix_reviews` from `ON DELETE CASCADE` to `ON DELETE RESTRICT` in `sql/migrations/0002_fix_approval_hardening.sql`, added soft-delete `archived_at` columns on `profiles` and `sites`, added `BEFORE TRUNCATE` trigger and `patch_hash_reviewed` format/parent-match checks, froze `proposal_type`, `assumptions_json`, and `validation_json` on `fix_proposals`, and documented `psql --single-transaction` usage without adding incompatible `BEGIN`/`COMMIT`.
+  - Decoupled AI provider construction from all read and review endpoints (`GET /api/findings/:id/fix`, `GET /api/fixes`, `GET /api/fixes/:id`, `approve`, `reject`, `reopen`); only `POST /api/findings/:id/fix` constructs an AI adapter.
+  - Upgraded `computeCanonicalPatchHash` (`v2`) to cover complete reviewable proposal content, preserve leading/trailing indentation, and distinguish `null` from `""`.
+  - Added `version` on `FixProposalRecord` and required `expectedVersion` across review request schemas, `FixProposalService`, `FixProposalRepository.transitionProposalWithReview`, and `FixProposalDetailPage` (prevents reject-then-reopen `A-B-A` races).
+  - Added streaming byte-bounded JSON reader (`src/lib/security/request-body.ts`, `16,384` bytes) and enforced `CSRF -> Auth -> RateLimit -> BoundedBody -> JSON -> Zod -> Logic` order on all Stage 4 `POST` handlers.
+  - Expanded `verifyFixProposalGrounding` to scan `assumptions`, `limitations`, and `patch_content` and reject projected future `X/100` score claims even when `hasScoreEvidence` is `true`.
+  - Revalidated `documentationLinks` via `safeDocumentationUrlSchema` at render time in `FixDetailView`, displayed proposal version in Developer Mode, and removed unused `forceRefresh` and `confirmed` (approve) request fields.
+- Updated `docs/API_SPEC.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/DATABASE_SCHEMA.md`, and `docs/CHANGELOG.md` (`docs/SITEPILOT_MASTER_SPEC.md` unmodified).
+- Zero external website modifications, zero code execution, zero GitHub integration/PRs, zero cloud provisioning, no Stage 5 work started.
+
 ## Stage 3 — AI Intelligence (2026-12-26)
 - Added official `@google/genai` SDK (`GeminiExplanationAdapter`) using the Interactions API (`ai.interactions.create`) with `store: false`, strict structured JSON `response_format`, default model `gemini-helium` (auto-substituting deprecated `1.5`/`2.0`/`2.5`/`4-argon` models), bounded parse retries, timeouts, and secret redaction.
 - Implemented `src/lib/ai/prompt-builder.ts` with hardened `system_instruction`, `<untrusted_finding_data>` delimiter escaping, control-character stripping, recursive evidence bounding, PII-free data minimization, and `verifyExplanationGrounding` post-validation checks.

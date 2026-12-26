@@ -10,6 +10,7 @@ import {
   LogOut,
   Menu,
   Settings,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { Logo } from '@/components/brand/logo';
@@ -24,6 +25,7 @@ import type { InterfaceMode } from '@/types/domain';
 const navItems = [
   { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
   { href: '/dashboard/sites', label: 'Websites', icon: Globe },
+  { href: '/dashboard/fixes', label: 'Fixes', icon: ShieldCheck },
   { href: '/dashboard/settings', label: 'Settings', icon: Settings },
 ];
 

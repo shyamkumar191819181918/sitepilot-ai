@@ -3,6 +3,7 @@ import 'server-only';
 import {
   ALLOWED_DOC_HOSTNAMES,
   aiExplanationOutputSchema,
+  aiFixProposalOutputSchema,
   aiRecommendationsOutputSchema,
 } from '@/lib/validation/schemas';
 import type {
@@ -19,6 +20,7 @@ import {
   AIProviderError,
   type AIExplanationRequest,
   type AIExplanationResponse,
+  type AIFixProposalResponse,
   type AIProviderAdapter,
   type AIRecommendationsResponse,
 } from './types';
@@ -303,6 +305,80 @@ export class RuleBasedExplanationAdapter implements AIProviderAdapter {
       output: validated,
     };
   }
+
+  async generateFixProposal(
+    request: AIExplanationRequest,
+    fallbackReason: string | null = 'AI_NOT_CONFIGURED'
+  ): Promise<AIFixProposalResponse> {
+    const { finding } = request;
+    const originalSnippet = finding.affectedElement?.trim()
+      ? finding.affectedElement.trim().slice(0, 4000)
+      : null;
+
+    const sampleItems = finding.evidence?.sampleItems;
+    let targetSelector: string | null = null;
+    if (Array.isArray(sampleItems) && sampleItems.length > 0) {
+      const first = sampleItems[0];
+      if (first && typeof first === 'object' && 'selector' in first) {
+        const sel = (first as { selector?: unknown }).selector;
+        if (typeof sel === 'string' && sel.trim().length > 0) {
+          targetSelector = sel.trim().slice(0, 300);
+        }
+      }
+    }
+
+    const sourceAvailability =
+      originalSnippet || targetSelector ? 'scanner_reported_element' : 'unavailable';
+
+    const docLinks = safeFindingDocLinks(finding.documentationUrl);
+    const limitations = [
+      'Generated deterministically from stored scanner metadata without an external LLM call.',
+      'Approving this proposal records your review decision only; it does not modify any external website. Re-scan after deploying to verify.',
+    ];
+    if (finding.category === 'accessibility') {
+      limitations.push(
+        'Automated accessibility checks detect only a subset of barriers and do not establish legal compliance.'
+      );
+    }
+
+    const candidate = {
+      title: `Review and resolve "${finding.title}"`,
+      summary: `Deterministic remediation proposal for ${finding.category} finding (${finding.severity.toUpperCase()} — rule "${finding.ruleId}").`,
+      rationale: finding.priorityReason?.trim()
+        ? `Scanner basis: ${finding.priorityReason.trim()}`
+        : `Reported by ${finding.sourceEngine} under rule "${finding.ruleId}".`,
+      proposal_type: 'recommendation' as const,
+      action_steps: [
+        finding.recommendedAction?.trim() ||
+          `Review official guidance for rule "${finding.ruleId}" and inspect the affected page element.`,
+        CATEGORY_NEXT_STEP_HINTS[finding.category],
+        'Implement and review the change manually in a staging or development branch.',
+        'Re-run a fresh SitePilot scan after deploying to confirm the issue improved.',
+      ],
+      original_snippet: originalSnippet,
+      target_selector: targetSelector,
+      patch_content: null,
+      language: null,
+      assumptions: [
+        'No repository source code is connected; no executable patch was fabricated.',
+      ],
+      limitations,
+      documentation_links: docLinks,
+    };
+
+    const validated = aiFixProposalOutputSchema.parse(candidate);
+
+    return {
+      provider: this.providerId,
+      model: null,
+      usedRuleFallback: true,
+      fallbackReason,
+      warnings: [],
+      sourceAvailability,
+      isIllustrative: true,
+      output: validated,
+    };
+  }
 }
 
 /**
@@ -356,6 +432,28 @@ export class FallbackAIProviderAdapter implements AIProviderAdapter {
         ...degraded,
         warnings: [
           `Fell back to deterministic rule-based recommendations because ${safeDetail}`,
+        ],
+      };
+    }
+  }
+
+  async generateFixProposal(request: AIExplanationRequest): Promise<AIFixProposalResponse> {
+    if (!this.primary.generateFixProposal) {
+      return this.fallback.generateFixProposal(request, 'AI_PROVIDER_UNSUPPORTED');
+    }
+    try {
+      return await this.primary.generateFixProposal(request);
+    } catch (err) {
+      const reason = err instanceof AIProviderError ? err.code : 'AI_UPSTREAM_ERROR';
+      const safeDetail =
+        err instanceof AIProviderError
+          ? err.safeMessage
+          : 'Live AI fix proposal generation was temporarily unavailable.';
+      const degraded = await this.fallback.generateFixProposal(request, reason);
+      return {
+        ...degraded,
+        warnings: [
+          `Fell back to deterministic proposal guidance because ${safeDetail}`,
         ],
       };
     }
@@ -417,6 +515,13 @@ export function createAIProviderAdapter(
           ...res,
           warnings: [
             `Provider "${config.provider}" is not yet implemented; using deterministic rule-based recommendations.`,
+          ],
+        })),
+      generateFixProposal: (request) =>
+        fallback.generateFixProposal(request, 'AI_PROVIDER_UNSUPPORTED').then((res) => ({
+          ...res,
+          warnings: [
+            `Provider "${config.provider}" is not yet implemented; using deterministic proposal fallback.`,
           ],
         })),
     };

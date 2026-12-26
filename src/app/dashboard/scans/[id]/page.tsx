@@ -19,6 +19,7 @@ import { SeverityBadge } from '@/components/brand/severity-badge';
 import { DashboardModeContext } from '@/components/layout/dashboard-shell';
 import { FindingExplanationPanel } from '@/features/ai/finding-explanation-panel';
 import { FindingRecommendationsPanel } from '@/features/ai/finding-recommendations-panel';
+import { CreateFixButton } from '@/features/fixes/create-fix-button';
 import { useAuth } from '@/features/auth/auth-context';
 import { formatRelativeDate } from '@/lib/utils/cn';
 import type {
@@ -352,6 +353,7 @@ export default function ScanReportPage() {
                       documentationUrl={finding.documentationUrl}
                     />
                     <FindingRecommendationsPanel findingId={finding.id} mode={mode} />
+                    <CreateFixButton findingId={finding.id} mode={mode} />
                   </div>
                 </article>
               ))}

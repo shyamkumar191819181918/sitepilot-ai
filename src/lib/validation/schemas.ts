@@ -107,11 +107,16 @@ export const safeDocumentationUrlSchema = z
   .refine((value) => {
     try {
       const parsed = new URL(value);
-      return parsed.protocol === 'https:' && ALLOWED_DOC_HOSTNAMES.has(parsed.hostname.toLowerCase());
+      return (
+        parsed.protocol === 'https:' &&
+        parsed.username === '' &&
+        parsed.password === '' &&
+        ALLOWED_DOC_HOSTNAMES.has(parsed.hostname.toLowerCase())
+      );
     } catch {
       return false;
     }
-  }, 'Documentation link must use HTTPS on an approved reference domain.');
+  }, 'Documentation link must use HTTPS without embedded credentials on an approved reference domain.');
 
 export const recommendationDifficultySchema = z.enum(['easy', 'moderate', 'hard']);
 
@@ -165,3 +170,101 @@ export function canTransitionFixProposal(
 ): boolean {
   return ALLOWED_FIX_TRANSITIONS[from].includes(to);
 }
+
+export const MAX_FIX_PATCH_CHARS = 16_000;
+export const MAX_FIX_ORIGINAL_SNIPPET_CHARS = 4_000;
+export const MAX_FIX_COMMENT_CHARS = 1_000;
+
+export const mvpFixProposalTypeSchema = z.enum(['recommendation', 'code_snippet']);
+
+export const sha256PatchHashSchema = z
+  .string()
+  .regex(/^sha256:[a-f0-9]{64}$/, 'Provide a valid SHA-256 patch hash (sha256:<64 hex chars>).');
+
+export const fixProposalStatusFilterSchema = z.enum([
+  'DRAFT',
+  'PENDING_APPROVAL',
+  'APPROVED',
+  'REJECTED',
+  'SUBMITTED_FOR_REVIEW',
+  'CLOSED',
+  'FAILED',
+]);
+
+export const createFixProposalRequestSchema = z
+  .object({
+    mode: z.enum(['simple', 'developer']).default('simple'),
+  })
+  .strict();
+
+export const aiFixProposalOutputSchema = z
+  .object({
+    title: z.string().min(1).max(200),
+    summary: z.string().min(1).max(600),
+    rationale: z.string().min(1).max(1500),
+    proposal_type: mvpFixProposalTypeSchema,
+    action_steps: z.array(z.string().min(1).max(400)).min(1).max(8),
+    original_snippet: z.string().max(MAX_FIX_ORIGINAL_SNIPPET_CHARS).nullable(),
+    target_selector: z.string().max(300).nullable(),
+    patch_content: z.string().max(MAX_FIX_PATCH_CHARS).nullable(),
+    language: z.string().min(1).max(40).nullable(),
+    assumptions: z.array(z.string().min(1).max(400)).max(10),
+    limitations: z.array(z.string().min(1).max(400)).max(10),
+    documentation_links: z.array(safeDocumentationUrlSchema).max(5),
+  })
+  .superRefine((data, ctx) => {
+    if (data.proposal_type === 'code_snippet' && (!data.patch_content || !data.patch_content.trim())) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['patch_content'],
+        message: 'code_snippet proposals must include non-empty illustrative patch_content.',
+      });
+    }
+    if (data.proposal_type === 'recommendation' && data.patch_content !== null && data.patch_content.trim().length > 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['patch_content'],
+        message: 'recommendation proposals must not include executable patch_content.',
+      });
+    }
+  });
+
+export type AIFixProposalOutput = z.infer<typeof aiFixProposalOutputSchema>;
+
+export const expectedVersionSchema = z
+  .number()
+  .int('Proposal version must be an integer.')
+  .min(1, 'Provide a valid proposal version (>= 1).');
+
+export const approveFixRequestSchema = z
+  .object({
+    expectedPatchHash: sha256PatchHashSchema,
+    expectedVersion: expectedVersionSchema,
+    comment: z.string().trim().max(MAX_FIX_COMMENT_CHARS).optional(),
+  })
+  .strict();
+
+export const rejectFixRequestSchema = z
+  .object({
+    expectedPatchHash: sha256PatchHashSchema,
+    expectedVersion: expectedVersionSchema,
+    comment: z.string().trim().max(MAX_FIX_COMMENT_CHARS).optional(),
+    revoke: z.boolean().optional().default(false),
+    confirmed: z.boolean().optional().default(false),
+  })
+  .strict();
+
+export const reopenFixRequestSchema = z
+  .object({
+    expectedPatchHash: sha256PatchHashSchema,
+    expectedVersion: expectedVersionSchema,
+    comment: z
+      .string()
+      .trim()
+      .min(3, 'Provide a brief reason (at least 3 characters) to reopen this proposal.')
+      .max(MAX_FIX_COMMENT_CHARS),
+    confirmed: z.literal(true, {
+      message: 'Explicit confirmation is required to reopen a rejected proposal.',
+    }),
+  })
+  .strict();

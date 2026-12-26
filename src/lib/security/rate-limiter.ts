@@ -66,3 +66,15 @@ export class InMemoryBurstRateLimiter {
  * at most 5 requests per 60 seconds per authenticated user.
  */
 export const aiExplainBurstLimiter = new InMemoryBurstRateLimiter(5, 60_000);
+
+/**
+ * Default per-process burst limiter for fix proposal generation requests:
+ * at most 5 requests per 60 seconds per authenticated user.
+ */
+export const fixGenerateBurstLimiter = new InMemoryBurstRateLimiter(5, 60_000);
+
+/**
+ * Default per-process burst limiter for fix approval/rejection/reopen requests:
+ * at most 15 review actions per 60 seconds per authenticated user.
+ */
+export const fixReviewBurstLimiter = new InMemoryBurstRateLimiter(15, 60_000);

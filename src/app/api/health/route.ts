@@ -56,11 +56,19 @@ export async function GET() {
           ? 'No external AI key configured. Deterministic rule-based fallback is enabled for explanations and recommendations.'
           : 'No external AI key configured and rule-based fallback is disabled.',
     },
+    {
+      id: 'fix-approval-centre',
+      label: 'Fix Approval Centre (MVP Review Only)',
+      configured: status.postgresConfigured || status.sqlConnectConfigured,
+      stage: 'Stage 4 (Implemented)',
+      detail:
+        'Human review & approval workflow with canonical SHA-256 patch hashing and immutable audit history. Does not modify external websites. Persistence requires PostgreSQL.',
+    },
   ];
 
   return NextResponse.json({
     ok: true,
-    stage: 'stage-3-ai-intelligence',
+    stage: 'stage-4-fix-approval-centre',
     timestamp: new Date().toISOString(),
     limits: status.limits,
     services,

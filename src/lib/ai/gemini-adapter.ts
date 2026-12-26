@@ -3,22 +3,28 @@ import 'server-only';
 import { GoogleGenAI } from '@google/genai';
 import {
   aiExplanationOutputSchema,
+  aiFixProposalOutputSchema,
   aiRecommendationsOutputSchema,
 } from '@/lib/validation/schemas';
 import {
   AI_EXPLANATION_JSON_SCHEMA,
+  AI_FIX_PROPOSAL_JSON_SCHEMA,
   AI_RECOMMENDATIONS_JSON_SCHEMA,
+  SITEPILOT_FIX_PROPOSAL_SYSTEM_INSTRUCTION,
   SITEPILOT_RECOMMENDATIONS_SYSTEM_INSTRUCTION,
   SITEPILOT_SYSTEM_INSTRUCTION,
   buildExplanationUserPrompt,
+  buildFixProposalUserPrompt,
   buildRecommendationsUserPrompt,
   verifyExplanationGrounding,
+  verifyFixProposalGrounding,
   verifyRecommendationsGrounding,
 } from './prompt-builder';
 import {
   AIProviderError,
   type AIExplanationRequest,
   type AIExplanationResponse,
+  type AIFixProposalResponse,
   type AIProviderAdapter,
   type AIRecommendationsResponse,
 } from './types';
@@ -447,6 +453,82 @@ export class GeminiExplanationAdapter implements AIProviderAdapter {
     throw new AIProviderError(
       'AI_INVALID_OUTPUT',
       `Gemini returned recommendations that failed validation or grounding checks after ${this.maxParseRetries + 1} attempt(s).`,
+      false
+    );
+  }
+
+  async generateFixProposal(request: AIExplanationRequest): Promise<AIFixProposalResponse> {
+    const userPrompt = buildFixProposalUserPrompt(request);
+    let lastRetryHint =
+      'Return ONLY a strictly valid JSON object matching the fix proposal schema.';
+
+    for (let attempt = 0; attempt <= this.maxParseRetries; attempt += 1) {
+      const retryNote = attempt > 0 ? `\n\nYour previous response was rejected. ${lastRetryHint}` : '';
+
+      let rawText: string | null | undefined;
+      try {
+        const interaction = await withTimeout(
+          this.client.interactions.create({
+            model: this.model,
+            system_instruction: SITEPILOT_FIX_PROPOSAL_SYSTEM_INSTRUCTION,
+            input: `${userPrompt}${retryNote}`,
+            store: false,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: AI_FIX_PROPOSAL_JSON_SCHEMA,
+            },
+            generation_config: {
+              max_output_tokens: 2048,
+            },
+          }),
+          this.timeoutMs
+        );
+        rawText = interaction.output_text;
+      } catch (err) {
+        throw mapGeminiError(err, this.apiKey, this.model);
+      }
+
+      if (!rawText || typeof rawText !== 'string') {
+        lastRetryHint = 'Response was empty. Return a complete valid JSON object.';
+        continue;
+      }
+
+      try {
+        const parsedJson = extractJsonObject(rawText);
+        const validated = aiFixProposalOutputSchema.parse(parsedJson);
+        const grounded = verifyFixProposalGrounding(request, validated);
+
+        if (grounded.criticalFailure) {
+          lastRetryHint = `Grounding check failed: ${grounded.criticalReasons.join(' ')} Never claim fixes were applied or invent numeric metrics.`;
+          continue;
+        }
+
+        const warnings = [...grounded.warnings];
+        if (this.deprecationWarning) {
+          warnings.unshift(this.deprecationWarning);
+        }
+
+        return {
+          provider: this.providerId,
+          model: this.model,
+          usedRuleFallback: false,
+          fallbackReason: null,
+          modelSubstitutedFrom: this.modelSubstitutedFrom,
+          warnings,
+          sourceAvailability: grounded.sourceAvailability,
+          isIllustrative: grounded.isIllustrative,
+          output: grounded.output,
+        };
+      } catch {
+        lastRetryHint =
+          'Your previous response failed JSON schema validation. Return ONLY a strictly valid JSON object (proposal_type must be "recommendation" or "code_snippet").';
+      }
+    }
+
+    throw new AIProviderError(
+      'AI_INVALID_OUTPUT',
+      `Gemini returned a fix proposal that failed validation or grounding checks after ${this.maxParseRetries + 1} attempt(s).`,
       false
     );
   }

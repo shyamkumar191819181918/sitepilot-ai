@@ -1,5 +1,9 @@
-import type { AIExplanationOutput, AIRecommendationsOutput } from '@/lib/validation/schemas';
-import type { FindingRecord, InterfaceMode } from '@/types/domain';
+import type {
+  AIExplanationOutput,
+  AIFixProposalOutput,
+  AIRecommendationsOutput,
+} from '@/lib/validation/schemas';
+import type { FindingRecord, FixSourceAvailability, InterfaceMode } from '@/types/domain';
 
 export interface AIExplanationRequest {
   finding: Pick<
@@ -41,10 +45,23 @@ export interface AIRecommendationsResponse {
   output: AIRecommendationsOutput;
 }
 
+export interface AIFixProposalResponse {
+  provider: string;
+  model: string | null;
+  usedRuleFallback: boolean;
+  fallbackReason?: string | null;
+  modelSubstitutedFrom?: string | null;
+  warnings?: string[];
+  sourceAvailability: FixSourceAvailability;
+  isIllustrative: boolean;
+  output: AIFixProposalOutput;
+}
+
 export interface AIProviderAdapter {
   readonly providerId: string;
   explainFinding(request: AIExplanationRequest): Promise<AIExplanationResponse>;
   generateRecommendations?(request: AIExplanationRequest): Promise<AIRecommendationsResponse>;
+  generateFixProposal?(request: AIExplanationRequest): Promise<AIFixProposalResponse>;
 }
 
 export type AIProviderErrorCode =

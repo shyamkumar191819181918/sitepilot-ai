@@ -136,18 +136,83 @@ export interface AIRecommendationsRecord {
   createdAt: string;
 }
 
+export type FixProposalType = 'recommendation' | 'code_snippet' | 'repository_patch';
+export type MvpFixProposalType = 'recommendation' | 'code_snippet';
+export type FixReviewDecision = 'APPROVED' | 'REJECTED' | 'REVOKED' | 'REOPENED';
+
+export type FixSourceAvailability =
+  | 'scanner_reported_element'
+  | 'verified_repository_source'
+  | 'unavailable';
+
+export interface FixProposalValidationMeta {
+  title: string;
+  summary: string;
+  rationale: string;
+  actionSteps: string[];
+  originalSnippet: string | null;
+  targetSelector: string | null;
+  sourceAvailability: FixSourceAvailability;
+  isIllustrative: boolean;
+  language: string | null;
+  provider: string;
+  model: string | null;
+  mode: InterfaceMode;
+  usedRuleFallback: boolean;
+  fallbackReason: string | null;
+  warnings: string[];
+  documentationLinks: string[];
+  appliedToExternalSite: false;
+}
+
 export interface FixProposalRecord {
   id: string;
   findingId: string;
   userId: string;
   status: FixProposalStatus;
-  proposalType: 'recommendation' | 'code_snippet' | 'repository_patch';
+  version: number;
+  proposalType: FixProposalType;
   patchContent: string | null;
-  patchHash: string | null;
+  patchHash: string;
   assumptions: string[];
   limitations: string[];
+  validation: FixProposalValidationMeta;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface FixReviewRecord {
+  id: string;
+  fixProposalId: string;
+  userId: string;
+  decision: FixReviewDecision;
+  patchHashReviewed: string;
+  comment: string | null;
+  createdAt: string;
+}
+
+export interface FixProposalBundle {
+  proposal: FixProposalRecord;
+  finding: Pick<
+    FindingRecord,
+    | 'id'
+    | 'scanId'
+    | 'category'
+    | 'sourceEngine'
+    | 'ruleId'
+    | 'title'
+    | 'description'
+    | 'severity'
+    | 'priority'
+    | 'priorityReason'
+    | 'affectedUrl'
+    | 'affectedElement'
+    | 'metricValue'
+    | 'metricUnit'
+    | 'documentationUrl'
+    | 'recommendedAction'
+  >;
+  reviews: FixReviewRecord[];
 }
 
 export interface ServiceHealthItem {
