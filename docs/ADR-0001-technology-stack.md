@@ -1,9 +1,15 @@
 # ADR-0001: Technology Stack — Google Cloud & Firebase SQL Connect
 
-- **Status:** Accepted
+- **Status:** Accepted (partially superseded by [ADR-0002](ADR-0002-direct-postgresql-data-access.md))
 - **Date:** 2026-12-26
 - **Deciders:** Project Owner (SitePilot AI)
 - **Related Specification:** [SITEPILOT_MASTER_SPEC.md](SITEPILOT_MASTER_SPEC.md) (§9, §10, §11, §14, §16, §18)
+
+> **Supersession Notice (2026-12-26 — [ADR-0002](ADR-0002-direct-postgresql-data-access.md)):**
+> Firebase SQL Connect was the **originally accepted** relational data-access choice in this ADR. Following Stage 4.5 compatibility testing against a Flyway-managed PostgreSQL `18.7` database, **[ADR-0002](ADR-0002-direct-postgresql-data-access.md) supersedes ONLY the Firebase SQL Connect data-access component** of ADR-0001.
+> - **Now accepted data-access layer:** Direct PostgreSQL via Node.js **`pg`** repositories and **`@google-cloud/cloud-sql-connector`** on Google Cloud Run, with **Flyway** as the sole authoritative DDL migration runner.
+> - **Remaining in force from ADR-0001:** Next.js App Router, React, TypeScript, Tailwind CSS, **Firebase Authentication**, Firebase Admin SDK, **Cloud SQL for PostgreSQL**, **Google Cloud Run**, **Google Cloud Secret Manager**, server-side Gemini adapter, PageSpeed Insights / isolated workers, GitHub, and the planned Stage 5 **GitHub App**.
+> - The historical ADR-0001 text below is preserved verbatim as an accurate decision record.
 
 ---
 

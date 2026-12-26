@@ -1,5 +1,15 @@
 # Changelog
 
+## ADR-0002 — Direct PostgreSQL Data Access Alignment (2026-12-26)
+- Created and accepted [ADR-0002](ADR-0002-direct-postgresql-data-access.md), superseding **only** the Firebase SQL Connect data-access component of [ADR-0001](ADR-0001-technology-stack.md) following Stage 4.5 compatibility findings (Task 3B: SQL Connect emulator `3.4.32` with `schemaValidation: "COMPATIBLE"` against Flyway-managed PostgreSQL `18.7` dropped 21 custom `CHECK` constraints, changed 8 `ON DELETE RESTRICT` FKs to `ON DELETE CASCADE`, removed timestamp and JSONB defaults, rewrote UUID defaults, and created 13 duplicate indexes while `flyway validate` still passed).
+- Selected **Option B — Direct PostgreSQL Data Access** via server-side Node.js `pg` repositories (and `@google-cloud/cloud-sql-connector` with preferred automatic IAM database authentication on Google Cloud Run) with **Flyway** as the sole authoritative DDL migration owner under `sql/migrations/`.
+- Retained all other accepted ADR-0001 decisions: Next.js App Router, React, TypeScript, Firebase Authentication, Firebase Admin SDK, Cloud SQL for PostgreSQL, Google Cloud Run, Google Cloud Secret Manager, Gemini server-side adapter, PageSpeed Insights / isolated workers, GitHub, and planned Stage 5 GitHub App.
+- Documented Firebase SQL Connect as deprecated/inactive; `dataconnect/` files remain untouched pending separate cleanup approval.
+- Noted `sql/migrations/0003_ai_explanation_discriminators.sql` remains an uncommitted local migration (validated only on disposable PostgreSQL `18.7` via Flyway `13.14.0`).
+- Recorded the pre-existing JSDoc contradiction in `src/lib/db/fix-repository.ts` (lines 64–69) as a future implementation cleanup.
+- Aligned `docs/ADR-0001-technology-stack.md` (supersession notice preserving history), `docs/ARCHITECTURE.md`, `docs/DATABASE_SCHEMA.md`, `docs/SECURITY.md`, `docs/API_SPEC.md`, `docs/SITEPILOT_MASTER_SPEC.md`, `README.md`, and `.env.example`.
+- Documentation only: concrete PostgreSQL repositories are **not** yet implemented, zero source code/tests/migrations/`dataconnect/` files were modified, zero packages were installed, zero infrastructure was provisioned, and Stage 5 has not started.
+
 ## ADR-0001 Acceptance & Documentation Alignment (2026-12-26)
 - Formally accepted [ADR-0001](ADR-0001-technology-stack.md): **Firebase Authentication**, **Firebase SQL Connect**, **Cloud SQL for PostgreSQL**, **Google Cloud Run**, **Google Cloud Secret Manager**, and **GitHub App** (planned for future Stage 5 only).
 - Adopted the **controlled-hybrid** SQL Connect architecture with **one** authoritative PostgreSQL DDL migration process (`sql/migrations/`; specific migration runner intentionally pending technical verification).

@@ -1,21 +1,19 @@
-# SitePilot AI — PostgreSQL Database Schema (Stage 4 / ADR-0001 Aligned)
+# SitePilot AI — PostgreSQL Database Schema (Stage 4 / ADR-0002 Aligned)
 
-Primary database: **Cloud SQL for PostgreSQL** accessed via **Firebase SQL Connect** (**Firestore is not used**). See [ADR-0001](ADR-0001-technology-stack.md) for the accepted controlled-hybrid architecture.
+Primary database: **Cloud SQL for PostgreSQL** accessed directly via **Node.js `pg` repositories** (and **`@google-cloud/cloud-sql-connector`** on Google Cloud Run) — **Firestore is not used**. See [ADR-0002](ADR-0002-direct-postgresql-data-access.md) (which supersedes only the Firebase SQL Connect data-access component of [ADR-0001](ADR-0001-technology-stack.md)).
 
-Artifacts (all preserved unmodified by ADR-0001 acceptance):
-- Initial SQL DDL migration (preserved unmodified): [`sql/migrations/0001_initial_schema.sql`](../sql/migrations/0001_initial_schema.sql)
-- Stage 4 additive hardening migration (planning DDL): [`sql/migrations/0002_fix_approval_hardening.sql`](../sql/migrations/0002_fix_approval_hardening.sql)
-- Firebase SQL Connect GraphQL schema plan: [`dataconnect/schema/schema.gql`](../dataconnect/schema/schema.gql)
-- Firebase SQL Connect config placeholders: [`dataconnect/dataconnect.yaml`](../dataconnect/dataconnect.yaml)
-- Firebase SQL Connect connector config: [`dataconnect/connector/connector.yaml`](../dataconnect/connector/connector.yaml)
+Artifacts:
+- Initial SQL DDL migration (committed, preserved unmodified): [`sql/migrations/0001_initial_schema.sql`](../sql/migrations/0001_initial_schema.sql)
+- Stage 4 additive hardening migration (committed, preserved unmodified): [`sql/migrations/0002_fix_approval_hardening.sql`](../sql/migrations/0002_fix_approval_hardening.sql)
+- Stage 4.5 additive discriminator migration (**pending, uncommitted local migration** — validated on disposable PostgreSQL `18.7` via Flyway `13.14.0`; awaits separate commit approval): [`sql/migrations/0003_ai_explanation_discriminators.sql`](../sql/migrations/0003_ai_explanation_discriminators.sql)
+- Deprecated / inactive planning artifacts (preserved untouched pending separate cleanup approval; **do not use for active schema migrations or application access**): `dataconnect/schema/schema.gql`, `dataconnect/dataconnect.yaml`, `dataconnect/connector/connector.yaml`
 
-## Controlled-Hybrid Migration Ownership (ADR-0001)
+## Flyway Migration Ownership (ADR-0002)
 
-- **Single authoritative DDL owner:** All PostgreSQL DDL (tables, foreign keys, `ON DELETE RESTRICT`, `CHECK` constraints, PL/pgSQL trigger functions, `BEFORE TRUNCATE` triggers, and RLS policies) is owned by **one** migration process executing versioned files under `sql/migrations/`. Do **not** run `firebase dataconnect:sql:migrate` in parallel with `sql/migrations/`.
-- **Migration runner pending:** The exact migration runner (for example, `psql --single-transaction -v ON_ERROR_STOP=1`, `node-pg-migrate`, or Flyway) has **not** been finalized and remains pending technical verification before live database provisioning.
-- **Brownfield SQL Connect setup:** Linking an existing Cloud SQL for PostgreSQL instance requires the **Blaze plan**. Run `firebase dataconnect:sql:setup` and **decline** letting SQL Connect handle SQL migrations (assigns only `reader` and `writer` roles; skips creating `firebaseowner_<db_name>_<schema_name>` / `cloudsqlsuperuser`). Note: declining migrations and `NON_EMPTY_EXISTING_SQL_SCHEMA` are safeguards against accidental overwrites, **not** an IAM boundary against SQL Connect admins; restrict Cloud IAM accordingly.
-- **Schema validation & `COMPATIBLE` caveat:** Configure `schemaValidation: "COMPATIBLE"` under `schema.datasource.postgresql` in `dataconnect/dataconnect.yaml` during the approved config update pass so undeclared schemas, tables, and columns are left unmodified. **Caveat:** If a PostgreSQL table contains a `NOT NULL` column omitted from `dataconnect/schema/schema.gql`, `COMPATIBLE` mode removes the `NOT NULL` constraint so connectors can still insert. Mirror every `NOT NULL` column from `0001` and `0002` accurately in `schema.gql`, and inspect `firebase dataconnect:sql:diff` as a drift check before any connector deployment.
-- **Note on pending default & `schema.gql` alignment:** Both `dataconnect/schema/schema.gql` (`default(value: "DRAFT")`) and `sql/migrations/0001_initial_schema.sql` (`DEFAULT 'DRAFT'`) currently specify `DRAFT` as the default for `fix_proposals.status` (and `0002_fix_approval_hardening.sql` does not alter that column default), while `FixProposalService.generateProposal` explicitly inserts `PENDING_APPROVAL`. Updating `schema.gql` for Stage 4 additions (`version`, `archived_at`) and aligning the `PENDING_APPROVAL` default remain pending an approved schema/config pass.
+- **Sole authoritative DDL owner:** **Flyway** (`flyway/flyway:13.14.0` tested locally against disposable PostgreSQL `18.7` retaining existing `0001_`/`0002_`/`0003_` filenames without renaming) owns all PostgreSQL DDL under `sql/migrations/`: tables, columns, primary/foreign/unique constraints (including `ON DELETE RESTRICT`), custom `CHECK` constraints, indexes, PostgreSQL functions and triggers, RLS policies, extensions, and database defaults.
+- **No competing migration systems:** Firebase SQL Connect is deprecated/inactive after Stage 4.5 Task 3B testing proved SQL Connect emulator `3.4.32` (`schemaValidation: "COMPATIBLE"`) stripped 21 custom `CHECK` constraints, downgraded 8 `ON DELETE RESTRICT` foreign keys to `ON DELETE CASCADE`, removed timestamp and JSONB defaults, rewrote UUID defaults, and added 13 duplicate indexes while `flyway validate` still passed. Do **not** run `firebase dataconnect:sql:migrate` against Flyway-managed databases.
+- **Migration immutability & role separation:** Previously applied migration files must not be silently rewritten. Application runtime database identities must **not** hold DDL privileges.
+- **Pending migration `0003` (uncommitted):** Adds `ai_explanations.mode` (`TEXT NOT NULL DEFAULT 'simple'`, `CHECK (mode IN ('simple', 'developer'))`), `ai_explanations.artifact_type` (`TEXT NOT NULL DEFAULT 'explanation'`, `CHECK (artifact_type IN ('explanation', 'recommendations'))`), composite index `idx_ai_explanations_finding_artifact_mode_created`, and updates `fix_proposals.status` database default from `'DRAFT'` to `'PENDING_APPROVAL'` (keeping `'DRAFT'` allowed in the `CHECK` constraint and leaving `trg_fix_proposals_content_immutable` untouched as sole `version` increment owner). Remains an uncommitted local file until separately approved.
 
 ## Core Relational Tables (11)
 
@@ -24,8 +22,8 @@ Artifacts (all preserved unmodified by ADR-0001 acceptance):
 3. `scans` — Audit jobs (`queued` | `running` | `completed` | `failed`), device profile (`mobile` | `desktop`), safe failure messages
 4. `scan_results` — Per-category scores (`NULL` allowed when engine omits score), source, mode (`lab` | `field` | `mixed`), metrics JSONB
 5. `findings` — Normalised findings with `source_engine`, `rule_id`, severity, transparent priority & reason, evidence JSONB
-6. `ai_explanations` — Validated JSON explanations tied to a `finding_id`, tracking provider, model, and fallback status
-7. `fix_proposals` — Remediation proposals following the strict state machine (`DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `SUBMITTED_FOR_REVIEW`, `CLOSED`, `FAILED`; MVP creates proposals in `PENDING_APPROVAL`), `version` added in `0002`
+6. `ai_explanations` — Validated JSON explanations/recommendations tied to a `finding_id`, tracking provider, model, and fallback status (`mode` and `artifact_type` added in pending uncommitted `0003`)
+7. `fix_proposals` — Remediation proposals following the strict state machine (`DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `SUBMITTED_FOR_REVIEW`, `CLOSED`, `FAILED`; MVP creates proposals in `PENDING_APPROVAL`; `0001` defaulted to `'DRAFT'`, pending uncommitted `0003` changes default to `'PENDING_APPROVAL'`), `version` added in `0002`
 8. `fix_reviews` — Immutable approval/rejection/revocation/reopen records tied to `patch_hash_reviewed`
 9. `github_connections` — Planned for Stage 5 / V1.1 only (GitHub App secret references only; never plaintext tokens; unused in MVP)
 10. `activity_logs` — Security-relevant audit trail (no secrets or full page HTML)
@@ -37,24 +35,35 @@ Artifacts (all preserved unmodified by ADR-0001 acceptance):
   - `profiles.archived_at` and `sites.archived_at` are currently **schema support only**.
   - Application-level archival endpoints and repository operations have **not yet been implemented**.
   - Existing `DELETE /api/sites/:id` still performs a **hard delete** (`SiteRepository.deleteForUser`).
-  - Once live PostgreSQL is connected, hard deletion of sites (or profiles) with dependent records may fail with PostgreSQL foreign-key violation `23503`.
+  - Once live PostgreSQL is connected, hard deletion of sites (or profiles) with dependent records may fail with PostgreSQL foreign-key violation SQLSTATE `23503`.
   - Explicit `23503 -> 409 Conflict` handling is **required before enabling live PostgreSQL site deletion**, and site/account archival should be implemented before enabling normal account or site deactivation against this retention-preserving schema.
   - Review history (`fix_reviews`) must remain append-only.
 - Expands `fix_reviews.decision` CHECK constraint to `('APPROVED', 'REJECTED', 'REVOKED', 'REOPENED')`.
 - Adds `fix_reviews_patch_hash_reviewed_format_check` (`NOT VALID`, run `VALIDATE CONSTRAINT` after verifying legacy rows) and enforces in `trg_fix_reviews_owner_match` that `patch_hash_reviewed` matches `fix_proposals.patch_hash`.
 - Adds optimistic-concurrency `version INTEGER NOT NULL DEFAULT 1` column and `fix_proposals_patch_hash_format_check` (`NOT VALID`) CHECK constraint to `fix_proposals`.
-- Adds `trg_fix_reviews_immutable` (`BEFORE UPDATE OR DELETE ... FOR EACH ROW`) AND `trg_fix_reviews_no_truncate` (`BEFORE TRUNCATE ... FOR EACH STATEMENT`) on `fix_reviews`. **Privilege assumption:** application DB roles must NOT hold `TRUNCATE`, `TRIGGER`, `SUPERUSER`, or table-owner rights on `fix_reviews`.
+- Adds `trg_fix_reviews_immutable` (`BEFORE UPDATE OR DELETE ... FOR EACH ROW`) AND `trg_fix_reviews_no_truncate` (`BEFORE TRUNCATE ... FOR EACH STATEMENT`) on `fix_reviews`. **Privilege requirement:** application DB roles must NOT hold `TRUNCATE`, `TRIGGER`, `SUPERUSER`, `BYPASSRLS`, or table-owner rights on `fix_reviews`.
 - Replaces broad `FOR ALL` RLS policy on `fix_reviews` with explicit `fix_reviews_owner_select` (`FOR SELECT`) and `fix_reviews_owner_insert` (`FOR INSERT`).
 - Adds cross-tenant ownership consistency triggers (`trg_fix_proposals_owner_match`, `trg_fix_reviews_owner_match`).
-- **Immutability & single owner of `version` increments (`trg_fix_proposals_content_immutable`):** Prevents mutation of `patch_hash`, `patch_content`, `proposal_type`, `assumptions_json`, `validation_json`, `finding_id`, or `user_id` after creation, and sets `NEW.version := OLD.version + 1;`. **The trigger owns `version` increments.** SQL Connect mutations and Native SQL `UPDATE` statements must filter on `WHERE version = $expectedVersion` and must **not** also increment `version = version + 1` in the `SET` clause, ensuring a single owner for version increments and avoiding conflicting version-update logic between application and database layers. In triggerless test environments, version increments must be explicitly simulated by the test harness if required.
-- **Transaction note:** `BEGIN`/`COMMIT` are intentionally omitted from `0002` because no migration runner is selected yet; manual execution via `psql` uses `psql --single-transaction -v ON_ERROR_STOP=1 -f sql/migrations/0002_fix_approval_hardening.sql`.
-- **SQL Connect mutation model:** Stage 4 transitions can use `@transaction` multi-step mutations (`@check`, `@redact`) and/or Native SQL (`_execute`, `_executeReturningFirst` with positional `$1, $2` params and `{_expr: "auth.uid"}`; no `--` comments; no DDL). PostgreSQL RPC/stored functions are **not** automatically required unless live concurrency testing proves a need.
+- **Immutability & single owner of `version` increments (`trg_fix_proposals_content_immutable`):** Prevents mutation of `patch_hash`, `patch_content`, `proposal_type`, `assumptions_json`, `validation_json`, `finding_id`, or `user_id` after creation, and sets `NEW.version := OLD.version + 1;`. **The trigger owns `version` increments.** Application SQL `UPDATE` statements must filter on `WHERE version = $expectedVersion` and must **not** also increment `version = version + 1` in the `SET` clause, ensuring a single owner for version increments and avoiding conflicting version-update logic between application and database layers. In triggerless test environments, version increments must be explicitly simulated by the test harness if required. *(Tracked cleanup: the pre-existing JSDoc comment in `src/lib/db/fix-repository.ts` lines 64–69 still mentions incrementing `version` by 1 and will be corrected during repository implementation.)*
+- **Transaction note:** `BEGIN`/`COMMIT` are omitted from `0002`; Flyway executes migrations transactionally against PostgreSQL (manual execution via `psql` would require `--single-transaction -v ON_ERROR_STOP=1`).
 
-## Isolation Model (Distinct Layers — Do Not Conflate)
+## PostgreSQL RLS Identity & Repository Transaction Requirements
 
-- **Firebase Authentication UID:** Opaque string verified server-side by Firebase Admin SDK.
-- **SQL Connect `auth.uid` (CEL binding) & `@auth`/`@check`/`@redact`:** Primary request-layer authorization for connector operations (omitted `@auth` defaults to `NO_ACCESS`). Populated only on client or **impersonated** Admin SDK calls.
-- **Firebase Admin SDK impersonation:** Un-impersonated `firebase-admin/data-connect` calls bypass `@auth` (including `NO_ACCESS`) and evaluate with `auth == null`. User-scoped server requests must pass `{ impersonate: { authClaims: { sub: verifiedUid, ... } } }` only after verifying the caller's token. No Supabase `service_role` concept applies.
-- **PostgreSQL Row Level Security (RLS):** All 11 tables enable portable PostgreSQL RLS scoped by `current_setting('app.current_user_id', true)` (not a Supabase `auth.uid()` function). Because SQL Connect executes via its runtime service agent rather than automatically calling `SET LOCAL app.current_user_id`, RLS interaction with SQL Connect `reader`/`writer` roles **must be tested on a live database** before relying on RLS as an enforced barrier.
+- **Firebase Authentication UID:** Opaque string verified server-side by Firebase Admin SDK (`verifyIdToken` / session cookie verification). Never trust client-supplied `user_id` values.
+- **Transaction helper (planned):** Every user-scoped repository operation runs inside an explicit transaction on a **single checked-out `pg` client** and sets the transaction-local identity using a parameterized call:
 
-> **Status:** Planning DDL only. Neither `0001_initial_schema.sql` nor `0002_fix_approval_hardening.sql` has been applied to any live database yet. RLS, transactional locking, multi-connection concurrency, `COMPATIBLE` diff parity, trigger-owned `version` increments, and FK restriction behavior all remain **unverified** until Cloud SQL for PostgreSQL / Firebase SQL Connect is provisioned and tested.
+  ```sql
+  SELECT set_config('app.current_user_id', $1, true)
+  ```
+
+  Execute all queries for the operation on that same client, then commit or roll back and release the client.
+- **Authoritative RLS + explicit ownership predicates:** All 11 application tables enable portable PostgreSQL RLS scoped by `current_setting('app.current_user_id', true)`. The runtime role must be a **non-superuser, non-table-owner, non-`BYPASSRLS`** role. Repository queries must **also** include explicit ownership predicates (`WHERE user_id = $...` / parent-join ownership checks) as defense-in-depth.
+- **Atomic repository operations (planned):**
+  - `ProfileRepository` — idempotent `profiles` upsert on authenticated access.
+  - `SiteRepository` — ownership-scoped CRUD + `23503 -> 409 Conflict` mapping + future `archived_at` soft archival.
+  - `ScanRepository` — atomic `completeScanWithResults` (`scans` + `scan_results` + `findings`) and atomic `usage_limits` daily increments.
+  - `AIExplanationRepository` / `AIRecommendationsRepository` — `mode` + `artifact_type` filtered lookups (using pending `0003` index) and atomic `usage_limits` increments.
+  - `FixProposalRepository` — atomic `transitionProposalWithReview` verifying `expectedFromStatus`, `expectedVersion`, and `expectedPatchHash` (via `SELECT ... FOR UPDATE` and/or conditional `UPDATE`), relying on `trg_fix_proposals_content_immutable` for the `version` increment, inserting the append-only `fix_reviews` record, and logging `activity_logs` inside the same transaction.
+- **Error mapping:** All SQL must be parameterized. Map SQLSTATE errors (including `23503` FK violations, unique violations, and deadlock/serialization failures) to safe application errors without exposing raw SQL or internal database details.
+
+> **Status:** `0001`–`0003` have been validated only against a disposable local PostgreSQL `18.7` container via Flyway `13.14.0` (with `0003` still uncommitted). Concrete direct PostgreSQL repositories have **not** been implemented, no production Cloud SQL database has been provisioned, and live non-owner RLS, transaction concurrency, trigger-owned `version` increments under concurrent connections, and automatic IAM database authentication remain **unverified** as of 2026-12-26.

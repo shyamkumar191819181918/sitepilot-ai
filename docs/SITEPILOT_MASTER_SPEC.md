@@ -486,7 +486,7 @@ All transitions must be validated server-side and recorded.
 
 # 9. Technology stack
 
-The following is the **accepted** technology stack per [ADR-0001](ADR-0001-technology-stack.md) (superseding the original Supabase + Netlify baseline). Do not silently replace core technologies.
+The following is the **accepted** technology stack per [ADR-0001](ADR-0001-technology-stack.md) and [ADR-0002](ADR-0002-direct-postgresql-data-access.md) (superseding the original Supabase + Netlify baseline; ADR-0002 supersedes only the Firebase SQL Connect data-access component of ADR-0001). Do not silently replace core technologies.
 
 | Layer | Technology | Role |
 |---|---|---|
@@ -495,7 +495,7 @@ The following is the **accepted** technology stack per [ADR-0001](ADR-0001-techn
 | Language | TypeScript | Type safety |
 | Styling | Tailwind CSS | Responsive styling |
 | Backend | Next.js Route Handlers / server-side services | API and application logic |
-| Database | Cloud SQL for PostgreSQL via Firebase SQL Connect | Persistent relational application data (controlled-hybrid migration ownership; Firestore is not used) |
+| Database | Cloud SQL for PostgreSQL (direct `pg` + `@google-cloud/cloud-sql-connector`) | Persistent relational application data (Flyway sole DDL owner; Firestore is not used; SQL Connect deprecated/inactive) |
 | Authentication | Firebase Authentication (verified via Firebase Admin SDK) | Registration, sessions, password recovery, optional Google Sign-In |
 | Secrets management | Google Cloud Secret Manager | Server-side secret storage and runtime injection for Cloud Run |
 | Main audit source | Google PageSpeed Insights API | Lighthouse-based page analysis |
@@ -519,11 +519,11 @@ Browser-based Lighthouse/Playwright jobs can exceed the execution/time limits of
 
 The worker host is not finalised. Evaluate cost, browser support, execution limits, security isolation, and free-tier constraints before selecting one. Do not assume the interactive Cloud Run web service alone should run every long-running browser scanning task without validating runtime and isolation constraints.
 
-### Accepted hosting choice (ADR-0001)
+### Accepted hosting choice (ADR-0001 & ADR-0002)
 
-Use **Google Cloud Run** for the Next.js web application, **Firebase Authentication** for identity, **Cloud SQL for PostgreSQL via Firebase SQL Connect** for the relational database, and **Google Cloud Secret Manager** for server-side secrets (replacing the original Netlify + Supabase candidate stack; see [ADR-0001](ADR-0001-technology-stack.md)). Use a separate worker when the scanning approach requires it.
+Use **Google Cloud Run** for the Next.js web application, **Firebase Authentication** for identity, **Cloud SQL for PostgreSQL** accessed directly through Node.js **`pg`** repositories and **`@google-cloud/cloud-sql-connector`** (preferred: automatic IAM database authentication, subject to staging verification), **Flyway** as the sole authoritative DDL migration owner, and **Google Cloud Secret Manager** for server-side secrets (replacing the original Netlify + Supabase candidate stack; see [ADR-0001](ADR-0001-technology-stack.md) and [ADR-0002](ADR-0002-direct-postgresql-data-access.md)). Use a separate worker when the scanning approach requires it.
 
-The exact hosting arrangement, plan tier (linking an existing Cloud SQL instance to SQL Connect requires the Blaze plan), and quotas must be validated before launch. Free tiers can change and may impose quotas, pauses, or execution limits.
+The exact hosting arrangement, Cloud SQL sizing/pool limits, plan tier, and quotas must be validated before launch. Free tiers can change and may impose quotas, pauses, or execution limits.
 
 ---
 
@@ -540,7 +540,13 @@ Next.js API / Server-side Application Layer
   |              |                    |
   |              |                    +--> AI Provider Adapter
   |              |
-  |              +--> Firebase Auth + Cloud SQL PostgreSQL (Firebase SQL Connect)
+  |              +--> Firebase Auth (Admin SDK verification)
+  |                     |
+  |                     v  single pg client tx: SELECT set_config('app.current_user_id', $1, true)
+  |                   Direct PostgreSQL Repositories (pg + @google-cloud/cloud-sql-connector; planned)
+  |                     |  (Runtime role: DML only — no DDL / SUPERUSER / BYPASSRLS)
+  |                     v
+  |                   Cloud SQL PostgreSQL (sole DDL owner: Flyway sql/migrations/)
   |
   +--> Scan Queue / Job Coordinator
               |
@@ -573,7 +579,7 @@ Security boundaries:
 
 # 11. Database design
 
-Use **Cloud SQL for PostgreSQL** accessed via **Firebase SQL Connect** under the controlled-hybrid architecture ([ADR-0001](ADR-0001-technology-stack.md)): one authoritative PostgreSQL DDL migration process (`sql/migrations/`; specific runner pending technical verification) owns all tables, foreign keys, `CHECK` constraints, triggers, and RLS policies. Preserve `dataconnect/dataconnect.yaml`, `dataconnect/schema/schema.gql`, and connector files. All relationships and foreign keys must be explicit. **Firestore is not used.**
+Use **Cloud SQL for PostgreSQL** accessed directly through Node.js **`pg`** repositories (and **`@google-cloud/cloud-sql-connector`** on Cloud Run) per [ADR-0002](ADR-0002-direct-postgresql-data-access.md). **Flyway** is the sole authoritative DDL migration owner under `sql/migrations/` and owns all tables, foreign keys, `ON DELETE RESTRICT`, `CHECK` constraints, indexes, triggers, functions, RLS policies, extensions, and defaults. Firebase SQL Connect is deprecated/inactive (`dataconnect/` files remain untouched pending separate cleanup approval). All relationships and foreign keys must be explicit. **Firestore is not used.**
 
 ## 11.1 Core tables
 
@@ -695,12 +701,12 @@ Use **Cloud SQL for PostgreSQL** accessed via **Firebase SQL Connect** under the
 
 ## 11.2 Database rules
 
-- Enforce user isolation through **both** verified Firebase ID tokens / Admin SDK `impersonate` (activating SQL Connect `@auth` and `@check` against `auth.uid`) **and** defense-in-depth PostgreSQL RLS (`current_setting('app.current_user_id', true)`), noting that un-impersonated Admin SDK calls bypass `@auth` and that RLS interaction with SQL Connect must be live-tested.
+- Enforce user isolation through **both** verified Firebase ID tokens / session cookies (verified via Firebase Admin SDK) setting transaction-local identity (`SELECT set_config('app.current_user_id', $1, true)`) inside a single-client PostgreSQL transaction activating authoritative PostgreSQL RLS (`current_setting('app.current_user_id', true)`) **and** explicit ownership predicates in repository SQL. Runtime DB roles must not be superuser, table owner, or `BYPASSRLS`.
 - Never trust `user_id` supplied by the client; derive identity from the verified Firebase Authentication session.
 - Ensure a scan belongs to a site and user consistently.
 - Prevent cross-user access through guessed IDs.
-- Use one authoritative migration process (`sql/migrations/`; runner TBD) rather than parallel uncontrolled DDL or manual production table edits; do not run `firebase dataconnect:sql:migrate` in parallel with `sql/migrations/`.
-- Keep `dataconnect/schema/schema.gql` aligned with every `NOT NULL` column so `schemaValidation: "COMPATIBLE"` does not remove `NOT NULL` constraints on omitted columns.
+- **Flyway** is the sole authoritative DDL migration owner under `sql/migrations/` rather than parallel uncontrolled DDL or manual production table edits; do not run `firebase dataconnect:sql:migrate` against Flyway-managed databases (Firebase SQL Connect is deprecated/inactive per [ADR-0002](ADR-0002-direct-postgresql-data-access.md)). Previously applied migrations must not be silently rewritten.
+- Keep `trg_fix_proposals_content_immutable` as the sole owner of `fix_proposals.version` increments; application SQL must not independently increment `version`.
 - Avoid storing full page HTML or source repositories unless a specific feature needs it.
 - Preserve append-only review history (`ON DELETE RESTRICT`); implement application-level `archived_at` soft-delete workflows and `23503 -> 409` handling before enabling live PostgreSQL site/account deletion or deactivation.
 
@@ -858,7 +864,7 @@ Required protections:
 - Keep production secrets in **Google Cloud Secret Manager** and inject them into Google Cloud Run at runtime via least-privilege IAM (use `.env.local` for local development only).
 - Never prefix secrets with public client-side environment variable names (`NEXT_PUBLIC_*`).
 - Never commit `.env` files or store plaintext GitHub App/OAuth tokens in the database.
-- Never print tokens in logs or error messages, and never expose SQL Connect `debugDetails` to clients.
+- Never print tokens, database credentials, connection strings, raw SQL statements, or internal database errors in logs, API responses, or client bundles.
 - Rotate credentials if accidentally exposed.
 - Use least-privilege service permissions.
 
@@ -919,11 +925,11 @@ The user must see their remaining allowance and the reason when a limit is reach
 
 # 16. Deployment architecture
 
-Accepted target arrangement ([ADR-0001](ADR-0001-technology-stack.md); **not yet provisioned or deployed**):
+Accepted target arrangement ([ADR-0001](ADR-0001-technology-stack.md) & [ADR-0002](ADR-0002-direct-postgresql-data-access.md); **not yet provisioned or deployed**):
 - Next.js web application (`output: 'standalone'`) on **Google Cloud Run**, after compatibility and runtime validation.
 - **Firebase Authentication** for identity (verified server-side via Firebase Admin SDK).
-- **Cloud SQL for PostgreSQL via Firebase SQL Connect** (controlled-hybrid single DDL migration process under `sql/migrations/`; runner TBD).
-- **Google Cloud Secret Manager** for runtime secret injection into Cloud Run.
+- **Cloud SQL for PostgreSQL** accessed directly via server-side Node.js **`pg`** repositories and **`@google-cloud/cloud-sql-connector`** (preferred: automatic IAM database authentication, subject to staging verification), with **Flyway** as sole authoritative DDL migration owner under `sql/migrations/`. (Concrete PostgreSQL repositories are planned, not yet implemented; Firebase SQL Connect is deprecated/inactive.)
+- **Google Cloud Secret Manager** for runtime secret injection into Cloud Run (runtime must not require migration-only credentials).
 - Separate scanning worker if PageSpeed/Lighthouse/Playwright jobs exceed interactive web-host runtime limits.
 - AI provider accessed only from a server-side adapter (`@google/genai`, `store: false`, deterministic fallback).
 - Planned Stage 5 **GitHub App** integration (not configured or started).
@@ -932,12 +938,12 @@ Accepted target arrangement ([ADR-0001](ADR-0001-technology-stack.md); **not yet
 Before public release, validate:
 - Build and runtime compatibility (Node 24 LTS / Cloud Run container).
 - Secret Manager bindings and non-secret environment variable configuration.
-- Single DDL migration runner, `firebase dataconnect:sql:diff` parity, `COMPATIBLE` mode safety, SQL Connect `@auth`/`@check` + Admin SDK `impersonate`, PostgreSQL RLS, and trigger-owned `version` increments.
-- Application-level archival workflows and `23503 -> 409` handling before live deletion/deactivation.
+- Flyway migrations (`0001`–`0003` with `0003` separately committed first), concrete `pg` repositories, `@google-cloud/cloud-sql-connector` connectivity, automatic IAM database auth, non-owner/non-`BYPASSRLS` runtime role, pool sizing under Cloud Run autoscaling, PostgreSQL RLS via `set_config('app.current_user_id', $1, true)`, and trigger-owned `version` increments under concurrent connections.
+- Application-level archival workflows (`archived_at`) and SQLSTATE `23503 -> 409` handling before live deletion/deactivation.
 - Worker connectivity and authentication.
 - HTTPS and custom-domain setup.
 - API quotas, distributed rate limiting, and usage caps.
-- Error monitoring and logs (without exposing secrets or SQL Connect `debugDetails`).
+- Error monitoring and logs (without exposing secrets, connection strings, raw SQL, or internal database errors).
 - Backup and recovery plan.
 
 Do not deploy publicly without the user's explicit approval.
@@ -1022,14 +1028,14 @@ Tasks:
 - Implement public landing page.
 - Implement authentication screens and Firebase Authentication integration.
 - Implement protected dashboard shell.
-- Add database migrations and RLS policies (execution and live RLS ownership verification pending Cloud SQL / Firebase SQL Connect provisioning).
+- Add database migrations and RLS policies (execution and live non-owner RLS ownership verification pending concrete `pg` repositories and Cloud SQL for PostgreSQL provisioning).
 - Add loading, error, empty, and responsive states.
 
 Exit gate:
 - App runs locally.
 - Auth flows work.
 - Dashboard is protected.
-- RLS ownership tests pass (pending Cloud SQL / Firebase SQL Connect provisioning and live database verification).
+- RLS ownership tests pass (pending non-owner runtime role verification against real PostgreSQL / Cloud SQL for PostgreSQL).
 - No fake audit data is presented as real.
 
 ## Stage 2 — Website scanner
@@ -1121,6 +1127,8 @@ The coding agent must inspect the existing workspace before creating this struct
 sitepilot-ai/
 ├── docs/
 │   ├── SITEPILOT_MASTER_SPEC.md
+│   ├── ADR-0001-technology-stack.md
+│   ├── ADR-0002-direct-postgresql-data-access.md
 │   ├── ARCHITECTURE.md
 │   ├── API_SPEC.md
 │   ├── DATABASE_SCHEMA.md
@@ -1150,14 +1158,14 @@ sitepilot-ai/
 │   │   └── utils/
 │   ├── types/
 │   └── styles/
-├── dataconnect/
+├── dataconnect/            # Deprecated / inactive per ADR-0002 (preserved pending cleanup approval)
 │   ├── dataconnect.yaml
 │   ├── schema/
 │   │   └── schema.gql
 │   └── connector/
 │       └── connector.yaml
 ├── sql/
-│   └── migrations/
+│   └── migrations/         # Sole authoritative DDL source (Flyway)
 ├── tests/
 │   ├── unit/
 │   ├── integration/
