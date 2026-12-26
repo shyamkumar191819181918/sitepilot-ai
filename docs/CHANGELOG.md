@@ -1,5 +1,14 @@
 # Changelog
 
+## ADR-0001 Acceptance & Documentation Alignment (2026-12-26)
+- Formally accepted [ADR-0001](ADR-0001-technology-stack.md): **Firebase Authentication**, **Firebase SQL Connect**, **Cloud SQL for PostgreSQL**, **Google Cloud Run**, **Google Cloud Secret Manager**, and **GitHub App** (planned for future Stage 5 only).
+- Adopted the **controlled-hybrid** SQL Connect architecture with **one** authoritative PostgreSQL DDL migration process (`sql/migrations/`; specific migration runner intentionally pending technical verification).
+- Preserved `dataconnect/dataconnect.yaml`, `dataconnect/schema/schema.gql`, and `dataconnect/connector/connector.yaml` unmodified; documented the `schemaValidation: "COMPATIBLE"` `NOT NULL` stripping caveat and brownfield `firebase dataconnect:sql:setup` non-IAM-boundary note.
+- Documented distinct authorization layers (Firebase Auth UID, SQL Connect `auth.uid` CEL, `@auth`/`@check`/`@redact`, Firebase Admin SDK `impersonate` vs un-impersonated bypass risk, and PostgreSQL RLS via `current_setting('app.current_user_id', true)`), explicitly disambiguating Supabase-specific terminology (such as `service_role` and Supabase `auth.uid()`).
+- Explicitly identified `trg_fix_proposals_content_immutable` (`0002_fix_approval_hardening.sql`) as the single owner of `fix_proposals.version` increments so mutations do not double-increment.
+- Aligned `docs/ADR-0001-technology-stack.md`, `docs/SITEPILOT_MASTER_SPEC.md`, `docs/ARCHITECTURE.md`, `docs/DATABASE_SCHEMA.md`, `docs/SECURITY.md`, `docs/API_SPEC.md`, `README.md`, and `.env.example`.
+- Documentation only: zero source code, tests, SQL migrations, or `dataconnect/` config changes; zero infrastructure provisioned; Stage 5 not started.
+
 ## Stage 4 — Fix Approval Centre (2026-12-26)
 - Added canonical Stage 4 domain types (`src/types/domain.ts`) and strict Zod schemas (`src/lib/validation/schemas.ts`) supporting MVP `recommendation` and `code_snippet` proposal types only (no `repository_patch`), `MAX_FIX_PATCH_CHARS` (`16,000`), `MAX_FIX_ORIGINAL_SNIPPET_CHARS` (`4,000`), `MAX_FIX_COMMENT_CHARS` (`1,000`), and `.strict()` review request schemas rejecting client-supplied user IDs.
 - Added canonical server-side SHA-256 patch hashing and constant-time verification (`src/lib/fixes/patch-hash.ts`: `computeCanonicalPatchHash`, `verifyPatchHash`).

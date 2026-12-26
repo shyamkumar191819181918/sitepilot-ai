@@ -486,42 +486,44 @@ All transitions must be validated server-side and recorded.
 
 # 9. Technology stack
 
-The following is the approved starting stack. Validate current compatibility and package versions during Stage 0; do not silently replace core technologies.
+The following is the **accepted** technology stack per [ADR-0001](ADR-0001-technology-stack.md) (superseding the original Supabase + Netlify baseline). Do not silently replace core technologies.
 
 | Layer | Technology | Role |
 |---|---|---|
-| Frontend framework | Next.js | Web application and server routes |
+| Frontend framework | Next.js | Web application and server routes (`output: 'standalone'`) |
 | UI library | React | Component-based interface |
 | Language | TypeScript | Type safety |
 | Styling | Tailwind CSS | Responsive styling |
 | Backend | Next.js Route Handlers / server-side services | API and application logic |
-| Database | PostgreSQL through Supabase | Persistent application data |
-| Authentication | Supabase Auth | Registration, sessions, password recovery |
+| Database | Cloud SQL for PostgreSQL via Firebase SQL Connect | Persistent relational application data (controlled-hybrid migration ownership; Firestore is not used) |
+| Authentication | Firebase Authentication (verified via Firebase Admin SDK) | Registration, sessions, password recovery, optional Google Sign-In |
+| Secrets management | Google Cloud Secret Manager | Server-side secret storage and runtime injection for Cloud Run |
 | Main audit source | Google PageSpeed Insights API | Lighthouse-based page analysis |
 | Additional audit engine | Lighthouse | Detailed local/worker audits where appropriate |
 | Accessibility engine | axe-core | Automated accessibility checks |
 | Browser automation | Playwright | Controlled browser testing |
+| Future GitHub integration (Stage 5) | GitHub App | Least-privilege repository access and PR creation (planned only; not configured) |
 | Version control | Git + GitHub | Source history and collaboration |
-| Web hosting | Netlify initially | Application deployment, subject to compatibility verification |
+| Web hosting | Google Cloud Run | Containerized Node.js application deployment |
 | Worker hosting | Separate worker service, selected after a proof of concept | Long-running browser/scanning jobs |
-| AI | Provider adapter for Gemini/OpenAI or another approved provider | Evidence-grounded explanations and suggestions |
+| AI | Provider adapter for Google Gemini (`@google/genai`) + deterministic fallback | Evidence-grounded explanations, recommendations, and fix proposals |
 
 ### Architecture decision: scanning worker
 
-Browser-based Lighthouse/Playwright jobs can exceed the execution/time limits of a normal serverless request. Keep scanning architecture separate from the interactive web request:
+Browser-based Lighthouse/Playwright jobs can exceed the execution/time limits of a normal serverless or interactive web request. Keep scanning architecture separate from the interactive web request:
 
 - Web application validates and queues the scan.
 - A controlled worker performs the scan.
 - Worker stores results and updates scan status.
 - Frontend polls or subscribes to status updates.
 
-The worker host is not finalised. Evaluate cost, browser support, execution limits, security isolation, and free-tier constraints before selecting one. Do not claim Netlify alone can host every long-running scanning task without validating its runtime constraints.
+The worker host is not finalised. Evaluate cost, browser support, execution limits, security isolation, and free-tier constraints before selecting one. Do not assume the interactive Cloud Run web service alone should run every long-running browser scanning task without validating runtime and isolation constraints.
 
-### Initial hosting choice
+### Accepted hosting choice (ADR-0001)
 
-Use Netlify as the initial candidate for the Next.js web application, subject to a deployment proof of concept. Use Supabase for the initial database and authentication. Use a separate worker only when the scanning approach requires it.
+Use **Google Cloud Run** for the Next.js web application, **Firebase Authentication** for identity, **Cloud SQL for PostgreSQL via Firebase SQL Connect** for the relational database, and **Google Cloud Secret Manager** for server-side secrets (replacing the original Netlify + Supabase candidate stack; see [ADR-0001](ADR-0001-technology-stack.md)). Use a separate worker when the scanning approach requires it.
 
-The exact hosting arrangement must be validated against current platform limits before launch. Free tiers can change and may impose quotas, pauses, or execution limits.
+The exact hosting arrangement, plan tier (linking an existing Cloud SQL instance to SQL Connect requires the Blaze plan), and quotas must be validated before launch. Free tiers can change and may impose quotas, pauses, or execution limits.
 
 ---
 
@@ -538,7 +540,7 @@ Next.js API / Server-side Application Layer
   |              |                    |
   |              |                    +--> AI Provider Adapter
   |              |
-  |              +--> Supabase Auth + PostgreSQL
+  |              +--> Firebase Auth + Cloud SQL PostgreSQL (Firebase SQL Connect)
   |
   +--> Scan Queue / Job Coordinator
               |
@@ -571,7 +573,7 @@ Security boundaries:
 
 # 11. Database design
 
-Use PostgreSQL with migrations. Apply Row Level Security (RLS) to user-owned records. All relationships and foreign keys must be explicit.
+Use **Cloud SQL for PostgreSQL** accessed via **Firebase SQL Connect** under the controlled-hybrid architecture ([ADR-0001](ADR-0001-technology-stack.md)): one authoritative PostgreSQL DDL migration process (`sql/migrations/`; specific runner pending technical verification) owns all tables, foreign keys, `CHECK` constraints, triggers, and RLS policies. Preserve `dataconnect/dataconnect.yaml`, `dataconnect/schema/schema.gql`, and connector files. All relationships and foreign keys must be explicit. **Firestore is not used.**
 
 ## 11.1 Core tables
 
@@ -693,13 +695,14 @@ Use PostgreSQL with migrations. Apply Row Level Security (RLS) to user-owned rec
 
 ## 11.2 Database rules
 
-- Apply RLS to user-owned data.
-- Never trust `user_id` supplied by the client; derive identity from the authenticated session.
+- Enforce user isolation through **both** verified Firebase ID tokens / Admin SDK `impersonate` (activating SQL Connect `@auth` and `@check` against `auth.uid`) **and** defense-in-depth PostgreSQL RLS (`current_setting('app.current_user_id', true)`), noting that un-impersonated Admin SDK calls bypass `@auth` and that RLS interaction with SQL Connect must be live-tested.
+- Never trust `user_id` supplied by the client; derive identity from the verified Firebase Authentication session.
 - Ensure a scan belongs to a site and user consistently.
 - Prevent cross-user access through guessed IDs.
-- Use migrations rather than manually changing production tables.
+- Use one authoritative migration process (`sql/migrations/`; runner TBD) rather than parallel uncontrolled DDL or manual production table edits; do not run `firebase dataconnect:sql:migrate` in parallel with `sql/migrations/`.
+- Keep `dataconnect/schema/schema.gql` aligned with every `NOT NULL` column so `schemaValidation: "COMPATIBLE"` does not remove `NOT NULL` constraints on omitted columns.
 - Avoid storing full page HTML or source repositories unless a specific feature needs it.
-- Define data-retention and account-deletion behaviour before public launch.
+- Preserve append-only review history (`ON DELETE RESTRICT`); implement application-level `archived_at` soft-delete workflows and `23503 -> 409` handling before enabling live PostgreSQL site/account deletion or deactivation.
 
 ---
 
@@ -754,7 +757,7 @@ All endpoints must:
 - `/login`
 - `/signup`
 - `/forgot-password`
-- Password reset callback/flow as required by Supabase.
+- Password reset callback/flow as required by Firebase Authentication.
 
 ## 13.2 Authenticated pages
 
@@ -852,10 +855,10 @@ Required protections:
 
 ## 14.4 Secrets
 
-- Keep secrets in server-side environment variables or an approved secrets manager.
-- Never prefix secrets with public client-side environment variable names.
-- Never commit `.env` files.
-- Never print tokens in logs or error messages.
+- Keep production secrets in **Google Cloud Secret Manager** and inject them into Google Cloud Run at runtime via least-privilege IAM (use `.env.local` for local development only).
+- Never prefix secrets with public client-side environment variable names (`NEXT_PUBLIC_*`).
+- Never commit `.env` files or store plaintext GitHub App/OAuth tokens in the database.
+- Never print tokens in logs or error messages, and never expose SQL Connect `debugDetails` to clients.
 - Rotate credentials if accidentally exposed.
 - Use least-privilege service permissions.
 
@@ -916,21 +919,25 @@ The user must see their remaining allowance and the reason when a limit is reach
 
 # 16. Deployment architecture
 
-Initial candidate arrangement:
-- Next.js web application on Netlify, after compatibility and runtime validation.
-- Supabase for PostgreSQL and authentication.
-- Separate scanning worker if PageSpeed/Lighthouse/Playwright jobs exceed web-host runtime limits.
-- AI provider accessed only from a server-side adapter.
-- GitHub remote repository after user authorisation.
+Accepted target arrangement ([ADR-0001](ADR-0001-technology-stack.md); **not yet provisioned or deployed**):
+- Next.js web application (`output: 'standalone'`) on **Google Cloud Run**, after compatibility and runtime validation.
+- **Firebase Authentication** for identity (verified server-side via Firebase Admin SDK).
+- **Cloud SQL for PostgreSQL via Firebase SQL Connect** (controlled-hybrid single DDL migration process under `sql/migrations/`; runner TBD).
+- **Google Cloud Secret Manager** for runtime secret injection into Cloud Run.
+- Separate scanning worker if PageSpeed/Lighthouse/Playwright jobs exceed interactive web-host runtime limits.
+- AI provider accessed only from a server-side adapter (`@google/genai`, `store: false`, deterministic fallback).
+- Planned Stage 5 **GitHub App** integration (not configured or started).
+- GitHub remote repository (`main` branch).
 
 Before public release, validate:
-- Build and runtime compatibility.
-- Environment variable configuration.
-- Database migrations and RLS.
+- Build and runtime compatibility (Node 24 LTS / Cloud Run container).
+- Secret Manager bindings and non-secret environment variable configuration.
+- Single DDL migration runner, `firebase dataconnect:sql:diff` parity, `COMPATIBLE` mode safety, SQL Connect `@auth`/`@check` + Admin SDK `impersonate`, PostgreSQL RLS, and trigger-owned `version` increments.
+- Application-level archival workflows and `23503 -> 409` handling before live deletion/deactivation.
 - Worker connectivity and authentication.
 - HTTPS and custom-domain setup.
-- API quotas and usage caps.
-- Error monitoring and logs.
+- API quotas, distributed rate limiting, and usage caps.
+- Error monitoring and logs (without exposing secrets or SQL Connect `debugDetails`).
 - Backup and recovery plan.
 
 Do not deploy publicly without the user's explicit approval.
@@ -1013,16 +1020,16 @@ Tasks:
 - Initialise/verify Next.js + TypeScript + Tailwind project.
 - Create design tokens and reusable UI components.
 - Implement public landing page.
-- Implement authentication screens and Supabase integration.
+- Implement authentication screens and Firebase Authentication integration.
 - Implement protected dashboard shell.
-- Add database migrations and RLS policies.
+- Add database migrations and RLS policies (execution and live RLS ownership verification pending Cloud SQL / Firebase SQL Connect provisioning).
 - Add loading, error, empty, and responsive states.
 
 Exit gate:
 - App runs locally.
 - Auth flows work.
 - Dashboard is protected.
-- RLS ownership tests pass.
+- RLS ownership tests pass (pending Cloud SQL / Firebase SQL Connect provisioning and live database verification).
 - No fake audit data is presented as real.
 
 ## Stage 2 — Website scanner
@@ -1136,15 +1143,21 @@ sitepilot-ai/
 │   │   ├── ai/
 │   │   └── fixes/
 │   ├── lib/
-│   │   ├── supabase/
+│   │   ├── firebase/
+│   │   ├── db/
 │   │   ├── validation/
 │   │   ├── security/
 │   │   └── utils/
 │   ├── types/
 │   └── styles/
-├── supabase/
-│   ├── migrations/
-│   └── config.toml
+├── dataconnect/
+│   ├── dataconnect.yaml
+│   ├── schema/
+│   │   └── schema.gql
+│   └── connector/
+│       └── connector.yaml
+├── sql/
+│   └── migrations/
 ├── tests/
 │   ├── unit/
 │   ├── integration/

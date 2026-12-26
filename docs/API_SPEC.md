@@ -27,9 +27,9 @@
 | `POST` | `/api/findings/:id/fix` | Bearer / Cookie + CSRF Origin | Stage 4 (503 until Auth/DB connected) | Generates an evidence-grounded fix proposal (`recommendation` or `code_snippet`, never `repository_patch`), computes canonical SHA-256 `patchHash`, stores in `PENDING_APPROVAL`, returns `201` |
 | `GET` | `/api/fixes` | Bearer / Cookie | Stage 4 (503 until Auth/DB connected) | Lists caller's fix proposals (optional `?status=` filter) |
 | `GET` | `/api/fixes/:id` | Bearer / Cookie | Stage 4 (503 until Auth/DB connected) | Fetches a single owned fix proposal bundle including immutable `reviews` history |
-| `POST` | `/api/fixes/:id/approve` | Bearer / Cookie + CSRF Origin | Stage 4 (503 until Auth/DB connected) | Transitions `PENDING_APPROVAL -> APPROVED` with required `expectedPatchHash` verification; always returns `appliedToExternalSite: false` |
-| `POST` | `/api/fixes/:id/reject` | Bearer / Cookie + CSRF Origin | Stage 4 (503 until Auth/DB connected) | Rejects `PENDING_APPROVAL -> REJECTED`, or revokes `APPROVED -> REJECTED` when `revoke: true`, `confirmed: true`, and `comment` (>= 3 chars) are provided (`decision: 'REVOKED'`) |
-| `POST` | `/api/fixes/:id/reopen` | Bearer / Cookie + CSRF Origin | Stage 4 (503 until Auth/DB connected) | Dedicated REST endpoint supporting the authorized `REJECTED -> PENDING_APPROVAL` transition; requires `expectedPatchHash`, `confirmed: true`, and `comment` (>= 3 chars) (`decision: 'REOPENED'`) |
+| `POST` | `/api/fixes/:id/approve` | Bearer / Cookie + CSRF Origin | Stage 4 (503 until Auth/DB connected) | Transitions `PENDING_APPROVAL -> APPROVED` with required `expectedPatchHash` and `expectedVersion` verification; always returns `appliedToExternalSite: false` |
+| `POST` | `/api/fixes/:id/reject` | Bearer / Cookie + CSRF Origin | Stage 4 (503 until Auth/DB connected) | Rejects `PENDING_APPROVAL -> REJECTED`, or revokes `APPROVED -> REJECTED` when `revoke: true`, `confirmed: true`, and `comment` (>= 3 chars) are provided (`decision: 'REVOKED'`); requires `expectedPatchHash` and `expectedVersion` |
+| `POST` | `/api/fixes/:id/reopen` | Bearer / Cookie + CSRF Origin | Stage 4 (503 until Auth/DB connected) | Dedicated REST endpoint supporting the authorized `REJECTED -> PENDING_APPROVAL` transition; requires `expectedPatchHash`, `expectedVersion`, `confirmed: true`, and `comment` (>= 3 chars) (`decision: 'REOPENED'`) |
 
 ## Stage 3 Policies
 
@@ -49,6 +49,9 @@
 - **Burst & daily quota behavior:** `POST /api/findings/:id/fix` uses `fixGenerateBurstLimiter` (`5 / 60s`) plus daily AI quota (external attempts only; quota-exhausted fallback uses deterministic rules). Note: if an external provider call succeeds but the subsequent repository write fails, the daily quota credit remains charged until a coordinated quota-accounting design exists. Review actions use `fixReviewBurstLimiter` (`15 / 60s`).
 - **Dedicated reopen endpoint:** `POST /api/fixes/:id/reopen` provides an explicit, auditable, CSRF-protected REST route for the authorized `REJECTED -> PENDING_APPROVAL` transition.
 
+- **Version-increment ownership (`fix_proposals.version`):** In `sql/migrations/0002_fix_approval_hardening.sql`, the `BEFORE UPDATE` trigger `trg_fix_proposals_content_immutable` owns `version` increments (`NEW.version := OLD.version + 1`). SQL Connect mutations / Native SQL `UPDATE` statements must filter on `WHERE version = $expectedVersion` and must **not** separately increment `version = version + 1` in the `SET` clause.
+- **ADR-0001 runtime target:** Target production host is Google Cloud Run with Google Cloud Secret Manager and Cloud SQL for PostgreSQL via Firebase SQL Connect (user-scoped calls verified via Firebase Admin SDK and executed with `impersonate`; un-impersonated calls bypass `@auth`). None of these cloud services are live-verified as of 2026-12-26.
+
 ## Error Response Format
 
 ```json
@@ -60,6 +63,7 @@
 }
 ```
 
-## Planned Future Endpoints
+## Planned Future Endpoints (Stage 5 / V1.1 — NOT Implemented)
 
-- V1.1 / Stage 5+: `POST /api/github/connect`, `POST /api/fixes/:id/pull-request`
+- `POST /api/github/connect` (GitHub App installation/binding; least-privilege tokens via Secret Manager references only)
+- `POST /api/fixes/:id/pull-request` (dedicated branch + PR creation only after re-checking `APPROVED` status, `patchHash`, and `expectedVersion`; no direct default-branch push, no auto-merge, no auto-deploy, and no execution of untrusted repo code in Cloud Run)
