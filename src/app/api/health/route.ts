@@ -40,10 +40,10 @@ export async function GET() {
       id: 'pagespeed-insights',
       label: 'Google PageSpeed Insights API',
       configured: status.pagespeedApiKeyConfigured,
-      stage: 'Stage 2',
+      stage: 'Stage 2 (Implemented)',
       detail: status.pagespeedApiKeyConfigured
-        ? 'API key detected; live scan orchestration activates in Stage 2.'
-        : 'Optional API key not set. Live scanning activates in Stage 2.',
+        ? 'API key detected; adapter ready. Requires PostgreSQL persistence to store scan runs.'
+        : 'Adapter implemented (optional API key not set). Public quota is rate-limited; persistence requires PostgreSQL.',
     },
     {
       id: 'ai-provider',

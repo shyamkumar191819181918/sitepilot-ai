@@ -2,10 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getPublicFirebaseConfig } from '@/lib/env/client';
-import {
-  PageSpeedInsightsAdapter,
-  ScannerStagePendingError,
-} from '@/lib/scanner/pagespeed-adapter';
+import { PageSpeedInsightsAdapter } from '@/lib/scanner/pagespeed-adapter';
+import { ScanFailureError } from '@/lib/scanner/types';
 import { RuleBasedExplanationAdapter } from '@/lib/ai/provider-adapter';
 
 describe('Environment configuration safety', () => {
@@ -14,7 +12,7 @@ describe('Environment configuration safety', () => {
   });
 });
 
-describe('PageSpeedInsightsAdapter (Stage 1 architecture)', () => {
+describe('PageSpeedInsightsAdapter URL builder', () => {
   it('builds a valid PSI endpoint URL for public targets and blocks private targets', () => {
     const adapter = new PageSpeedInsightsAdapter();
     const endpoint = adapter.buildRequestUrl('https://example.com', 'mobile');
@@ -28,18 +26,9 @@ describe('PageSpeedInsightsAdapter (Stage 1 architecture)', () => {
       'best-practices',
     ]);
 
-    expect(() => adapter.buildRequestUrl('http://169.254.169.254', 'desktop')).toThrow();
-  });
-
-  it('rejects live runAudit honestly during Stage 1 without faking scan results', async () => {
-    const adapter = new PageSpeedInsightsAdapter();
-    await expect(
-      adapter.runAudit({
-        scanId: '00000000-0000-0000-0000-000000000001',
-        submittedUrl: 'https://example.com',
-        deviceProfile: 'mobile',
-      })
-    ).rejects.toBeInstanceOf(ScannerStagePendingError);
+    expect(() => adapter.buildRequestUrl('http://169.254.169.254', 'desktop')).toThrow(
+      ScanFailureError
+    );
   });
 });
 

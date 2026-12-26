@@ -60,6 +60,16 @@ export const updateSiteSchema = z
     message: 'Provide at least one field to update.',
   });
 
+export const createScanSchema = z.object({
+  siteId: z.string().uuid('Provide a valid website project identifier.'),
+  url: publicUrlField,
+  deviceProfile: z.enum(['mobile', 'desktop', 'both']).default('mobile'),
+});
+
+export const rescanSchema = z.object({
+  deviceProfile: z.enum(['mobile', 'desktop', 'both']).optional(),
+});
+
 export const aiExplanationOutputSchema = z.object({
   summary: z.string().min(1).max(600),
   plain_language_explanation: z.string().min(1).max(2000),

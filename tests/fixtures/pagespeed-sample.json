@@ -1,0 +1,147 @@
+{
+  "_fixtureNote": "Controlled PageSpeed Insights v5 fixture for automated unit tests only — NOT a live scan result.",
+  "id": "https://example.com/",
+  "analysisUTCTimestamp": "2026-12-26T12:00:00.000Z",
+  "loadingExperience": {
+    "id": "https://example.com/",
+    "overall_category": "AVERAGE",
+    "metrics": {
+      "LARGEST_CONTENTFUL_PAINT_MS": {
+        "percentile": 2800,
+        "category": "AVERAGE"
+      },
+      "INTERACTION_TO_NEXT_PAINT": {
+        "percentile": 190,
+        "category": "FAST"
+      },
+      "CUMULATIVE_LAYOUT_SHIFT_SCORE": {
+        "percentile": 12,
+        "category": "AVERAGE"
+      }
+    }
+  },
+  "lighthouseResult": {
+    "requestedUrl": "https://example.com/",
+    "finalDisplayedUrl": "https://example.com/",
+    "lighthouseVersion": "12.4.0",
+    "fetchTime": "2026-12-26T12:00:01.000Z",
+    "categories": {
+      "performance": {
+        "id": "performance",
+        "title": "Performance",
+        "score": 0.72,
+        "auditRefs": [
+          { "id": "largest-contentful-paint", "weight": 25 },
+          { "id": "render-blocking-resources", "weight": 0 },
+          { "id": "total-blocking-time", "weight": 30 }
+        ]
+      },
+      "seo": {
+        "id": "seo",
+        "title": "SEO",
+        "score": 0.89,
+        "auditRefs": [
+          { "id": "meta-description", "weight": 1 }
+        ]
+      },
+      "accessibility": {
+        "id": "accessibility",
+        "title": "Accessibility",
+        "score": null,
+        "auditRefs": [
+          { "id": "label", "weight": 10 }
+        ]
+      },
+      "best-practices": {
+        "id": "best-practices",
+        "title": "Best Practices",
+        "score": 0.96,
+        "auditRefs": [
+          { "id": "uses-https", "weight": 1 },
+          { "id": "errors-in-console", "weight": 1 }
+        ]
+      }
+    },
+    "audits": {
+      "largest-contentful-paint": {
+        "id": "largest-contentful-paint",
+        "title": "Largest Contentful Paint",
+        "description": "Marks the time at which the largest text or image is painted. [Learn more](https://developer.chrome.com/docs/lighthouse/performance/lighthouse-largest-contentful-paint/).",
+        "score": 0.45,
+        "scoreDisplayMode": "numeric",
+        "numericValue": 3850,
+        "numericUnit": "millisecond",
+        "displayValue": "3.9 s"
+      },
+      "total-blocking-time": {
+        "id": "total-blocking-time",
+        "title": "Total Blocking Time",
+        "description": "Sum of time periods between FCP and Time to Interactive.",
+        "score": 0.95,
+        "scoreDisplayMode": "numeric",
+        "numericValue": 120,
+        "numericUnit": "millisecond",
+        "displayValue": "120 ms"
+      },
+      "render-blocking-resources": {
+        "id": "render-blocking-resources",
+        "title": "Eliminate render-blocking resources",
+        "description": "Resources are blocking the first paint of your page. [Learn more](https://developer.chrome.com/docs/lighthouse/performance/render-blocking-resources/).",
+        "score": 0.5,
+        "scoreDisplayMode": "metricSavings",
+        "displayValue": "Est savings of 420 ms",
+        "details": {
+          "type": "opportunity",
+          "overallSavingsMs": 420,
+          "items": [
+            { "url": "https://example.com/styles.css", "wastedMs": 420, "totalBytes": 32400 }
+          ]
+        }
+      },
+      "meta-description": {
+        "id": "meta-description",
+        "title": "Document does not have a meta description",
+        "description": "Meta descriptions may be included in search results. [Learn more](https://developer.chrome.com/docs/lighthouse/seo/meta-description/).",
+        "score": 0,
+        "scoreDisplayMode": "binary"
+      },
+      "label": {
+        "id": "label",
+        "title": "Form elements do not have associated labels",
+        "description": "Labels ensure form controls are announced properly. [Learn more](https://dequeuniversity.com/rules/axe/4.9/label).",
+        "score": 0,
+        "scoreDisplayMode": "binary",
+        "details": {
+          "type": "table",
+          "items": [
+            {
+              "node": {
+                "selector": "input#search",
+                "snippet": "<input id=\"search\" type=\"search\">",
+                "nodeLabel": "input"
+              }
+            }
+          ]
+        }
+      },
+      "uses-https": {
+        "id": "uses-https",
+        "title": "Uses HTTPS",
+        "description": "All sites should be protected with HTTPS.",
+        "score": 1,
+        "scoreDisplayMode": "binary"
+      },
+      "errors-in-console": {
+        "id": "errors-in-console",
+        "title": "Browser errors were logged to the console",
+        "description": "Errors logged to the console indicate unresolved problems.",
+        "score": 0,
+        "scoreDisplayMode": "binary",
+        "details": {
+          "type": "table",
+          "items": [{ "url": "https://example.com/app.js" }]
+        }
+      }
+    }
+  }
+}

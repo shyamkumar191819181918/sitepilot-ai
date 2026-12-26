@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Globe, Plus, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -228,7 +229,12 @@ function SitesContent() {
                       {site.canonicalUrl}
                     </p>
                   </div>
-                  <Badge variant="outline">Scan engine: Stage 2</Badge>
+                  <Link
+                    href={`/dashboard/sites/${encodeURIComponent(site.id)}`}
+                    className="inline-flex items-center rounded-lg border border-border-subtle bg-surface-elevated px-3 py-1.5 text-xs font-medium text-text-primary hover:bg-surface-hover"
+                  >
+                    Manage scans
+                  </Link>
                 </CardContent>
               </Card>
             ))}

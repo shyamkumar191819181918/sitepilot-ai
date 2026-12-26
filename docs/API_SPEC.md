@@ -1,6 +1,6 @@
-# SitePilot AI — API Specification (Stage 1)
+# SitePilot AI — API Specification (Stage 2)
 
-## Implemented Stage 1 Endpoints
+## Implemented Endpoints
 
 | Method | Path | Auth | Status | Description |
 | --- | --- | --- | --- | --- |
@@ -14,6 +14,11 @@
 | `GET` | `/api/sites/:id` | Bearer / Cookie | Active (503 until DB connected) | Fetches one site owned by caller |
 | `PATCH` | `/api/sites/:id` | Bearer / Cookie | Active (503 until DB connected) | Updates name/URL with ownership check |
 | `DELETE` | `/api/sites/:id` | Bearer / Cookie | Active (503 until DB connected) | Deletes site with ownership check |
+| `POST` | `/api/scans` | Bearer / Cookie | Stage 2 (503 until Auth/DB connected) | Validates SSRF/DNS, enforces daily quota, runs mobile/desktop/both PSI audits |
+| `GET` | `/api/scans/:id` | Bearer / Cookie | Stage 2 (503 until Auth/DB connected) | Fetches scan status, category results, and normalised findings |
+| `POST` | `/api/scans/:id/rescan` | Bearer / Cookie | Stage 2 (503 until Auth/DB connected) | Runs follow-up scan for owned scan target |
+| `GET` | `/api/sites/:id/scans` | Bearer / Cookie | Stage 2 (503 until Auth/DB connected) | Lists scan history for owned website project |
+| `GET` | `/api/findings/:id` | Bearer / Cookie | Stage 2 (503 until Auth/DB connected) | Fetches stored evidence for a single finding owned by caller |
 
 ## Error Response Format
 
@@ -26,9 +31,8 @@
 }
 ```
 
-## Planned Future Endpoints (Not Implemented in Stage 1)
+## Planned Future Endpoints
 
-- Stage 2: `POST /api/scans`, `GET /api/scans/:id`, `GET /api/sites/:id/scans`, `GET /api/findings/:id`, `POST /api/scans/:id/rescan`
 - Stage 3: `POST /api/findings/:id/explain`
 - Stage 4: `POST /api/findings/:id/fix`, `POST /api/fixes/:id/approve`, `POST /api/fixes/:id/reject`
 - V1.1: `POST /api/github/connect`, `POST /api/fixes/:id/pull-request`

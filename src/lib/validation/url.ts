@@ -26,7 +26,7 @@ const BLOCKED_HOSTNAMES = new Set([
 
 const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.home.arpa', '.invalid'];
 
-function parseIpv4(host: string): number[] | null {
+export function parseIpv4(host: string): number[] | null {
   const parts = host.split('.');
   if (parts.length !== 4) return null;
   const nums: number[] = [];
