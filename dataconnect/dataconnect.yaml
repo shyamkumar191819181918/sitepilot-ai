@@ -1,0 +1,14 @@
+# Stage 1 planning configuration for Firebase SQL Connect (PostgreSQL).
+# Not deployed or provisioned — replace placeholders only after explicit approval
+# and verification of Starter Tier eligibility/terms.
+specVersion: "v1"
+serviceId: "sitepilot-sql"
+location: "us-east1"
+schema:
+  source: "./schema"
+  datasource:
+    postgresql:
+      database: "sitepilot_db"
+      cloudSql:
+        instanceId: "sitepilot-pg-placeholder"
+connectorDirs: ["./connector"]

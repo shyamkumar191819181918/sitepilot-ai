@@ -1,0 +1,36 @@
+# Version control
+.git/
+.gitignore
+.gitattributes
+
+# Secrets & local environment files
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*service-account*.json
+firebase-adminsdk-*.json
+
+# Local caches & temporary files (do not exclude node_modules/ or build output)
+.next/cache/
+node_modules/.cache/
+.cache/
+.turbo/
+coverage/
+*.map
+*.d.ts
+*.tsbuildinfo
+
+# Docs, tests & local scan artifacts
+docs/
+tests/
+playwright-report/
+test-results/
+tmp/
+temp/
+scan-artifacts/
+*.log
+firebase-debug.log*
+sqlconnect-debug.log*
+.DS_Store

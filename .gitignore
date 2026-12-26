@@ -1,0 +1,62 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js / build outputs
+.next/
+out/
+dist/
+build/
+.turbo/
+.cache/
+*.tsbuildinfo
+coverage/
+
+# Environment variables & secrets (NEVER commit real secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.crt
+*service-account*.json
+*credentials*.json
+firebase-adminsdk-*.json
+
+# Firebase / Google Cloud local state & debug logs
+.firebase/
+.firebaserc.local
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+dataconnect-debug.log*
+sqlconnect-debug.log*
+.gcloud/
+
+# Scanner, browser automation & temporary artifacts
+playwright-report/
+test-results/
+tmp/
+temp/
+scan-artifacts/
+*.lhr.json
+*.har
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+bun-debug.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/*
+!.vscode/extensions.json
+.idea/

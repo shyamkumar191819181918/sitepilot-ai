@@ -1,0 +1,131 @@
+# SitePilot AI — Firebase SQL Connect (PostgreSQL) Schema Plan (Stage 1)
+# Mirrors sql/migrations/0001_initial_schema.sql and preserves all 11 core relational entities.
+# Verify exact directives against the provisioned Firebase SQL Connect SDK before Stage 2.
+
+type Profile @table(name: "profiles") {
+  id: String! @col(name: "id")
+  displayName: String @col(name: "display_name")
+  createdAt: Timestamp! @default(expr: "request.time") @col(name: "created_at")
+  updatedAt: Timestamp! @default(expr: "request.time") @col(name: "updated_at")
+}
+
+type Site @table(name: "sites") {
+  id: UUID! @default(expr: "uuidV4()")
+  user: Profile! @col(name: "user_id")
+  name: String!
+  canonicalUrl: String! @col(name: "canonical_url")
+  createdAt: Timestamp! @default(expr: "request.time") @col(name: "created_at")
+  updatedAt: Timestamp! @default(expr: "request.time") @col(name: "updated_at")
+}
+
+type Scan @table(name: "scans") {
+  id: UUID! @default(expr: "uuidV4()")
+  site: Site! @col(name: "site_id")
+  user: Profile! @col(name: "user_id")
+  submittedUrl: String! @col(name: "submitted_url")
+  status: String! @default(value: "queued")
+  deviceProfile: String! @default(value: "mobile") @col(name: "device_profile")
+  scannerVersion: String @col(name: "scanner_version")
+  startedAt: Timestamp @col(name: "started_at")
+  completedAt: Timestamp @col(name: "completed_at")
+  failureCode: String @col(name: "failure_code")
+  failureMessageSafe: String @col(name: "failure_message_safe")
+  createdAt: Timestamp! @default(expr: "request.time") @col(name: "created_at")
+}
+
+type ScanResult @table(name: "scan_results") {
+  id: UUID! @default(expr: "uuidV4()")
+  scan: Scan! @col(name: "scan_id")
+  category: String!
+  score: Float
+  scoreSource: String! @col(name: "score_source")
+  scoreMode: String! @col(name: "score_mode")
+  metricsJson: Any! @col(name: "metrics_json")
+  rawSummaryJson: Any! @col(name: "raw_summary_json")
+  createdAt: Timestamp! @default(expr: "request.time") @col(name: "created_at")
+}
+
+type Finding @table(name: "findings") {
+  id: UUID! @default(expr: "uuidV4()")
+  scan: Scan! @col(name: "scan_id")
+  category: String!
+  sourceEngine: String! @col(name: "source_engine")
+  ruleId: String! @col(name: "rule_id")
+  title: String!
+  description: String!
+  severity: String!
+  priority: Int! @default(value: 0)
+  priorityReason: String! @default(value: "") @col(name: "priority_reason")
+  evidenceJson: Any! @col(name: "evidence_json")
+  affectedUrl: String @col(name: "affected_url")
+  affectedElement: String @col(name: "affected_element")
+  metricValue: Float @col(name: "metric_value")
+  metricUnit: String @col(name: "metric_unit")
+  documentationUrl: String @col(name: "documentation_url")
+  recommendedAction: String @col(name: "recommended_action")
+  createdAt: Timestamp! @default(expr: "request.time") @col(name: "created_at")
+}
+
+type AIExplanation @table(name: "ai_explanations") {
+  id: UUID! @default(expr: "uuidV4()")
+  finding: Finding! @col(name: "finding_id")
+  provider: String!
+  model: String
+  outputJson: Any! @col(name: "output_json")
+  status: String!
+  createdAt: Timestamp! @default(expr: "request.time") @col(name: "created_at")
+}
+
+type FixProposal @table(name: "fix_proposals") {
+  id: UUID! @default(expr: "uuidV4()")
+  finding: Finding! @col(name: "finding_id")
+  user: Profile! @col(name: "user_id")
+  status: String! @default(value: "DRAFT")
+  proposalType: String! @col(name: "proposal_type")
+  patchContent: String @col(name: "patch_content")
+  patchHash: String @col(name: "patch_hash")
+  assumptionsJson: Any! @col(name: "assumptions_json")
+  validationJson: Any! @col(name: "validation_json")
+  createdAt: Timestamp! @default(expr: "request.time") @col(name: "created_at")
+  updatedAt: Timestamp! @default(expr: "request.time") @col(name: "updated_at")
+}
+
+type FixReview @table(name: "fix_reviews") {
+  id: UUID! @default(expr: "uuidV4()")
+  fixProposal: FixProposal! @col(name: "fix_proposal_id")
+  user: Profile! @col(name: "user_id")
+  decision: String!
+  patchHashReviewed: String @col(name: "patch_hash_reviewed")
+  comment: String
+  createdAt: Timestamp! @default(expr: "request.time") @col(name: "created_at")
+}
+
+type GithubConnection @table(name: "github_connections") {
+  id: UUID! @default(expr: "uuidV4()")
+  user: Profile! @col(name: "user_id")
+  provider: String! @default(value: "github")
+  providerAccountId: String! @col(name: "provider_account_id")
+  encryptedTokenReference: String! @col(name: "encrypted_token_reference")
+  scopesJson: Any! @col(name: "scopes_json")
+  createdAt: Timestamp! @default(expr: "request.time") @col(name: "created_at")
+  revokedAt: Timestamp @col(name: "revoked_at")
+}
+
+type ActivityLog @table(name: "activity_logs") {
+  id: UUID! @default(expr: "uuidV4()")
+  user: Profile! @col(name: "user_id")
+  action: String!
+  resourceType: String! @col(name: "resource_type")
+  resourceId: String @col(name: "resource_id")
+  metadataSafeJson: Any! @col(name: "metadata_safe_json")
+  createdAt: Timestamp! @default(expr: "request.time") @col(name: "created_at")
+}
+
+type UsageLimit @table(name: "usage_limits") {
+  id: UUID! @default(expr: "uuidV4()")
+  user: Profile! @col(name: "user_id")
+  periodStart: Date! @col(name: "period_start")
+  scanCount: Int! @default(value: 0) @col(name: "scan_count")
+  aiRequestCount: Int! @default(value: 0) @col(name: "ai_request_count")
+  updatedAt: Timestamp! @default(expr: "request.time") @col(name: "updated_at")
+}

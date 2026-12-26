@@ -1,0 +1,3 @@
+connectorId: "sitepilot-connector"
+# Server-side SDK generation will be enabled after provisioning is explicitly approved.
+generate: {}
