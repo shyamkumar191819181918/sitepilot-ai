@@ -7,7 +7,7 @@
 - **Server Auth Verification:** Firebase Admin SDK verifying Bearer ID tokens and HttpOnly session cookies (`src/lib/firebase/admin.ts`)
 - **Primary Database:** PostgreSQL via **Firebase SQL Connect** (schema planned in `sql/migrations/0001_initial_schema.sql` and `dataconnect/schema/schema.gql`). **Firestore is not used.**
 - **Scanner Architecture:** `WebsiteScannerAdapter` interface + `PageSpeedInsightsAdapter` (`src/lib/scanner/`) — live execution activates in Stage 2 (isolated worker option evaluated before running Playwright/Lighthouse directly)
-- **AI Adapter Architecture:** `AIProviderAdapter` interface + `RuleBasedExplanationAdapter` fallback (`src/lib/ai/`) — live external LLM providers activate in Stage 3
+- **AI Adapter Architecture:** `AIProviderAdapter` interface + `GeminiExplanationAdapter` (`@google/genai` Interactions API, default `gemini-helium`) + `RuleBasedExplanationAdapter` fallback + `AIExplanationService` + `AIRecommendationService` (`src/lib/ai/`) — wired in Stage 3 with `store: false`, Zod validation, critical grounding rejection, mode-aware caching, CSRF Origin guard (`src/lib/security/csrf.ts`), and honest PostgreSQL persistence guards (`src/lib/db/ai-repository.ts`). `POST /api/findings/:id/fix` and approval workflows remain in Stage 4.
 
 ## Stage 1 Layer Boundaries
 

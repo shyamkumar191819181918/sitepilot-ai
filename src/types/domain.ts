@@ -81,6 +81,61 @@ export interface FindingRecord {
   createdAt: string;
 }
 
+export type AIExplanationStatus = 'completed' | 'fallback' | 'failed';
+
+export interface AIExplanationRecord {
+  id: string;
+  findingId: string;
+  provider: string;
+  model: string | null;
+  mode?: InterfaceMode;
+  output: {
+    summary: string;
+    plain_language_explanation: string;
+    technical_explanation: string;
+    impact: string;
+    recommended_steps: string[];
+    code_example: string | null;
+    assumptions: string[];
+    limitations: string[];
+    confidence: 'high' | 'medium' | 'low';
+  };
+  status: AIExplanationStatus;
+  createdAt: string;
+}
+
+export type RecommendationDifficulty = 'easy' | 'moderate' | 'hard';
+
+export interface StructuredRecommendationItem {
+  title: string;
+  rationale: string;
+  action_steps: string[];
+  difficulty: RecommendationDifficulty;
+  expected_benefit: string;
+  documentation_links: string[];
+  finding_id: string;
+  rule_id: string;
+  category: AuditCategory;
+  severity: Severity;
+  priority: number;
+}
+
+export interface AIRecommendationsRecord {
+  id: string;
+  findingId: string;
+  provider: string;
+  model: string | null;
+  mode: InterfaceMode;
+  output: {
+    summary: string;
+    recommendations: StructuredRecommendationItem[];
+    assumptions: string[];
+    limitations: string[];
+  };
+  status: AIExplanationStatus;
+  createdAt: string;
+}
+
 export interface FixProposalRecord {
   id: string;
   findingId: string;

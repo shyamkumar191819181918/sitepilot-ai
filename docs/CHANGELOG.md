@@ -1,5 +1,26 @@
 # Changelog
 
+## Stage 3 — AI Intelligence (2026-12-26)
+- Added official `@google/genai` SDK (`GeminiExplanationAdapter`) using the Interactions API (`ai.interactions.create`) with `store: false`, strict structured JSON `response_format`, default model `gemini-helium` (auto-substituting deprecated `1.5`/`2.0`/`2.5`/`4-argon` models), bounded parse retries, timeouts, and secret redaction.
+- Implemented `src/lib/ai/prompt-builder.ts` with hardened `system_instruction`, `<untrusted_finding_data>` delimiter escaping, control-character stripping, recursive evidence bounding, PII-free data minimization, and `verifyExplanationGrounding` post-validation checks.
+- Upgraded `src/lib/ai/provider-adapter.ts` with category-aware `RuleBasedExplanationAdapter`, `FallbackAIProviderAdapter`, honest unsupported-provider handling (`openai`), and deterministic `buildPrioritizedRecommendations`.
+- Added `src/lib/db/ai-repository.ts` (honest PostgreSQL guard matching `ai_explanations`, `usage_limits`, and `activity_logs` — zero Firestore, zero fake persistence).
+- Added `src/lib/ai/explanation-service.ts` coordinating cached explanation reuse, daily fair-use AI quota enforcement, rule-fallback degradation, persistence, and safe activity logging.
+- Added `src/lib/security/rate-limiter.ts` (single-process sliding-window burst limiter complementing durable PostgreSQL daily quotas).
+- Added `GET`/`POST /api/findings/[id]/explain` with strict UUID/JSON/Zod validation, Firebase auth verification, tenant ownership checks, burst limits, and honest 503/429/502 error mapping.
+- Updated `/api/health` to report Stage 3 AI readiness safely (zero secrets exposed).
+- Added `src/features/ai/finding-explanation-panel.tsx` and mounted it inside each finding on `/dashboard/scans/[id]`, displaying provenance badges, Simple/Developer mode content, illustrative-only code notices, warnings, and remaining daily AI quota.
+- Added comprehensive Stage 3 unit tests (`tests/unit/ai-intelligence.test.ts`, `tests/unit/explain-api-route.test.ts`) and updated `.env.example`, `docs/API_SPEC.md`, `docs/ARCHITECTURE.md`, and `docs/SECURITY.md`.
+- **Completion Pass:**
+  - Added `GET`/`POST /api/findings/[id]/recommendations`, `AIRecommendationService`, `AIRecommendationsRepository`, strict recommendation Zod schemas (difficulty, qualitative expected benefit, allowlisted HTTPS docs, locked scanner metadata), and `FindingRecommendationsPanel` UI with loading/error/unavailable/fallback/empty states.
+  - Updated Gemini model lifecycle rules (default `gemini-helium` after final model review; `gemini-4-argon` deprecated Dec 15, 2026 → `gemini-4-carbon`; `gemini-2.5-flash` → `gemini-3.5-flash-lite`; `gemini-2.5-pro` → `gemini-3.8-flash`; `gemini-2.5-flash-lite` preserved as active) and added non-retryable `AI_MODEL_UNAVAILABLE` classification for HTTP `404` and model-specific HTTP `400` responses.
+  - Hardened grounding verification across `recommended_steps` and recommendations with critical failure rejection/retry and hard `MAX_PROMPT_CHARS` (`12,000`) prompt bounding.
+  - Fixed mode-aware caching in `AIExplanationService` (prevents Simple/Developer cache collisions) and explicitly documented external-attempt quota charging policy.
+  - Added `validateSameOriginForCookiePost` CSRF Origin guard for cookie-authenticated `POST` requests while preserving explicit Bearer token flows.
+  - Expanded tests to cover full route security/error matrices, CSRF, prompt injection, fenced/oversized JSON, real timeout timer, mode-aware caching, quota charging, and SSR component rendering (`tests/unit/ai-ui-components.test.ts`).
+  - Kept `POST /api/findings/:id/fix` and Fix Approval Centre deferred to Stage 4 per `SITEPILOT_MASTER_SPEC.md` (unmodified).
+- Zero cloud resources provisioned, zero paid services enabled, zero auto-applied code fixes, no Stage 4 work started.
+
 ## Stage 2 — Website Scanner & Technical Housekeeping (2026-12-26)
 - Upgraded local runtime to Node.js 24 LTS (`v24.24.0`, `npm v11.21.3`), pinned `.nvmrc` and `package.json` `engines` (`>=24.12.0 <25.0.0`).
 - Aligned `eslint-config-next` to exact `15.5.31` matching `next@15.5.31` and added `@eslint/eslintrc` for FlatCompat compatibility.

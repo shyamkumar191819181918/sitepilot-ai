@@ -1,4 +1,4 @@
-# SitePilot AI — API Specification (Stage 2)
+# SitePilot AI — API Specification (Stage 3)
 
 ## Implemented Endpoints
 
@@ -19,6 +19,16 @@
 | `POST` | `/api/scans/:id/rescan` | Bearer / Cookie | Stage 2 (503 until Auth/DB connected) | Runs follow-up scan for owned scan target |
 | `GET` | `/api/sites/:id/scans` | Bearer / Cookie | Stage 2 (503 until Auth/DB connected) | Lists scan history for owned website project |
 | `GET` | `/api/findings/:id` | Bearer / Cookie | Stage 2 (503 until Auth/DB connected) | Fetches stored evidence for a single finding owned by caller |
+| `GET` | `/api/findings/:id/explain` | Bearer / Cookie | Stage 3 (503 until Auth/DB connected) | Fetches latest stored AI/rule-fallback explanation (optional `?mode=simple\|developer`) and daily AI usage summary |
+| `POST` | `/api/findings/:id/explain` | Bearer / Cookie + CSRF Origin | Stage 3 (503 until Auth/DB connected) | Generates evidence-grounded Gemini explanation (or rule fallback), Zod-validated, grounding-checked, mode-aware cached, quota- and burst-limited |
+| `GET` | `/api/findings/:id/recommendations` | Bearer / Cookie | Stage 3 (503 until Auth/DB connected) | Fetches latest stored structured recommendations (`?mode=simple\|developer`) and daily AI usage summary |
+| `POST` | `/api/findings/:id/recommendations` | Bearer / Cookie + CSRF Origin | Stage 3 (503 until Auth/DB connected) | Generates evidence-grounded structured recommendations (difficulty, qualitative benefit, steps, allowlisted doc links, locked scanner severity/priority) with deterministic fallback |
+
+## Stage 3 Policies
+
+- **CSRF defense-in-depth:** Cookie-authenticated `POST` requests without an explicit `Authorization: Bearer <token>` header must include a same-origin `Origin` header (`403 CSRF_ORIGIN_INVALID` if missing or cross-origin). Explicit Bearer-token flows remain supported for non-browser clients.
+- **Quota charging:** Cached responses, deterministic-only fallback (`AI_PROVIDER=none`), and quota-exhausted fallbacks do **not** consume daily AI quota. Any external provider attempt (including an unsuccessful attempt that fails or degrades to fallback) **does** consume 1 daily AI quota credit.
+- **Model errors:** HTTP `404` and model-specific HTTP `400` responses map to non-retryable `AI_MODEL_UNAVAILABLE` (`503`). Generic HTTP `400` responses map to `AI_UPSTREAM_ERROR` (`502`).
 
 ## Error Response Format
 
@@ -33,6 +43,5 @@
 
 ## Planned Future Endpoints
 
-- Stage 3: `POST /api/findings/:id/explain`
 - Stage 4: `POST /api/findings/:id/fix`, `POST /api/fixes/:id/approve`, `POST /api/fixes/:id/reject`
 - V1.1: `POST /api/github/connect`, `POST /api/fixes/:id/pull-request`

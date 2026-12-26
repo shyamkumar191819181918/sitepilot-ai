@@ -49,18 +49,18 @@ export async function GET() {
       id: 'ai-provider',
       label: `AI Provider Adapter (${status.aiProvider})`,
       configured: status.aiConfigured,
-      stage: 'Stage 3',
+      stage: 'Stage 3 (Implemented)',
       detail: status.aiConfigured
-        ? `Configured for ${status.aiProvider}; live explanations activate in Stage 3.`
+        ? `Configured for ${status.aiProvider} (explanations and recommendations) with Zod validation, grounding checks, and CSRF/prompt guards. Persistence requires PostgreSQL.`
         : status.aiEnableRuleFallback
-          ? 'No external AI key configured. Deterministic rule-based fallback is enabled.'
+          ? 'No external AI key configured. Deterministic rule-based fallback is enabled for explanations and recommendations.'
           : 'No external AI key configured and rule-based fallback is disabled.',
     },
   ];
 
   return NextResponse.json({
     ok: true,
-    stage: 'stage-1-foundation',
+    stage: 'stage-3-ai-intelligence',
     timestamp: new Date().toISOString(),
     limits: status.limits,
     services,

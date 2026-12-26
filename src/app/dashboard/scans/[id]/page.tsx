@@ -17,6 +17,8 @@ import { Alert } from '@/components/ui/alert';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SeverityBadge } from '@/components/brand/severity-badge';
 import { DashboardModeContext } from '@/components/layout/dashboard-shell';
+import { FindingExplanationPanel } from '@/features/ai/finding-explanation-panel';
+import { FindingRecommendationsPanel } from '@/features/ai/finding-recommendations-panel';
 import { useAuth } from '@/features/auth/auth-context';
 import { formatRelativeDate } from '@/lib/utils/cn';
 import type {
@@ -342,6 +344,15 @@ export default function ScanReportPage() {
                       <ExternalLink className="h-3 w-3" aria-hidden="true" />
                     </a>
                   )}
+
+                  <div className="space-y-2 pt-1">
+                    <FindingExplanationPanel
+                      findingId={finding.id}
+                      mode={mode}
+                      documentationUrl={finding.documentationUrl}
+                    />
+                    <FindingRecommendationsPanel findingId={finding.id} mode={mode} />
+                  </div>
                 </article>
               ))}
             </div>

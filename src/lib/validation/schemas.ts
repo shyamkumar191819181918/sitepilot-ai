@@ -84,6 +84,67 @@ export const aiExplanationOutputSchema = z.object({
 
 export type AIExplanationOutput = z.infer<typeof aiExplanationOutputSchema>;
 
+export const explainFindingRequestSchema = z.object({
+  mode: z.enum(['simple', 'developer']).default('simple'),
+  forceRefresh: z.boolean().optional().default(false),
+});
+
+export type ExplainFindingRequestInput = z.infer<typeof explainFindingRequestSchema>;
+
+export const ALLOWED_DOC_HOSTNAMES = new Set([
+  'developer.chrome.com',
+  'web.dev',
+  'dequeuniversity.com',
+  'developers.google.com',
+  'developer.mozilla.org',
+  'www.w3.org',
+]);
+
+export const safeDocumentationUrlSchema = z
+  .string()
+  .url()
+  .max(500)
+  .refine((value) => {
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === 'https:' && ALLOWED_DOC_HOSTNAMES.has(parsed.hostname.toLowerCase());
+    } catch {
+      return false;
+    }
+  }, 'Documentation link must use HTTPS on an approved reference domain.');
+
+export const recommendationDifficultySchema = z.enum(['easy', 'moderate', 'hard']);
+
+export const recommendationItemSchema = z.object({
+  title: z.string().min(1).max(200),
+  rationale: z.string().min(1).max(1200),
+  action_steps: z.array(z.string().min(1).max(400)).min(1).max(8),
+  difficulty: recommendationDifficultySchema,
+  expected_benefit: z.string().min(1).max(600),
+  documentation_links: z.array(safeDocumentationUrlSchema).max(5),
+  finding_id: z.string().min(1).max(128),
+  rule_id: z.string().min(1).max(128),
+  category: z.enum(['performance', 'seo', 'accessibility', 'best-practices']),
+  severity: z.enum(['critical', 'high', 'medium', 'low', 'informational']),
+  priority: z.number().int().min(0).max(100),
+});
+
+export const aiRecommendationsOutputSchema = z.object({
+  summary: z.string().min(1).max(600),
+  recommendations: z.array(recommendationItemSchema).min(1).max(6),
+  assumptions: z.array(z.string().max(400)).max(8),
+  limitations: z.array(z.string().max(400)).max(8),
+});
+
+export type AIRecommendationsOutput = z.infer<typeof aiRecommendationsOutputSchema>;
+
+export const recommendationsRequestSchema = z.object({
+  mode: z.enum(['simple', 'developer']).default('simple'),
+  forceRefresh: z.boolean().optional().default(false),
+});
+
+export type RecommendationsRequestInput = z.infer<typeof recommendationsRequestSchema>;
+
 /**
  * Fix proposal state machine (SITEPILOT_MASTER_SPEC.md section 8.3).
  * All transitions must be validated server-side and recorded in fix_reviews / activity_logs.

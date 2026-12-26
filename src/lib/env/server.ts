@@ -34,6 +34,23 @@ export interface ServerConfig {
   sessionCookieName: string;
 }
 
+function resolveAIApiKey(provider: 'gemini' | 'openai' | 'none'): string | null {
+  const genericKey = clean(process.env.AI_API_KEY);
+  if (genericKey) return genericKey;
+  if (provider === 'gemini') {
+    const geminiKey = clean(process.env.GEMINI_API_KEY);
+    if (geminiKey) return geminiKey;
+  }
+  return null;
+}
+
+export function getConfiguredAIApiKey(): string | null {
+  const rawProvider = (process.env.AI_PROVIDER ?? 'none').trim().toLowerCase();
+  const aiProvider: 'gemini' | 'openai' | 'none' =
+    rawProvider === 'gemini' || rawProvider === 'openai' ? rawProvider : 'none';
+  return resolveAIApiKey(aiProvider);
+}
+
 export function getServerConfig(): ServerConfig {
   const rawProvider = (process.env.AI_PROVIDER ?? 'none').trim().toLowerCase();
   const aiProvider: 'gemini' | 'openai' | 'none' =
@@ -53,7 +70,7 @@ export function getServerConfig(): ServerConfig {
     scanMaxResponseBytes: parsePositiveInt(process.env.SCAN_MAX_RESPONSE_BYTES, 5_242_880),
     aiProvider,
     aiModel: clean(process.env.AI_MODEL) || null,
-    aiApiKeyConfigured: Boolean(clean(process.env.AI_API_KEY)),
+    aiApiKeyConfigured: Boolean(resolveAIApiKey(aiProvider)),
     aiRequestTimeoutMs: parsePositiveInt(process.env.AI_REQUEST_TIMEOUT_MS, 20000),
     aiEnableRuleFallback: process.env.AI_ENABLE_RULE_FALLBACK !== 'false',
     maxScansPerUserPerDay: parsePositiveInt(process.env.MAX_SCANS_PER_USER_PER_DAY, 3),
