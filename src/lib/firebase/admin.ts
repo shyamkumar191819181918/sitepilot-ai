@@ -47,8 +47,24 @@ function mapDecodedToken(decoded: DecodedIdToken): VerifiedUser {
 }
 
 /**
+ * Strictly parses an HTTP `Authorization` header using the Bearer scheme
+ * (case-insensitive). Rejects blank, malformed, non-Bearer, tab-separated, or
+ * whitespace-containing tokens.
+ */
+export function parseStrictBearerToken(authHeader: string): string | null {
+  const match = /^Bearer[ ]+(\S+)$/i.exec(authHeader.trim());
+  if (!match) return null;
+  const token = match[1];
+  if (!token || /\s/.test(token)) return null;
+  return token;
+}
+
+/**
  * Verifies the caller's identity strictly from a Firebase ID token
- * (Authorization: Bearer <token>) or an HttpOnly Firebase session cookie.
+ * (`Authorization: Bearer <token>`) or an HttpOnly Firebase session cookie.
+ *
+ * When an `Authorization` header is present (even if blank or malformed), this
+ * function never falls back to a session cookie.
  * Never trusts client-supplied user IDs or unverified JWT decoding.
  */
 export async function verifyRequestUser(request?: Request): Promise<VerifiedUser | null> {
@@ -59,16 +75,17 @@ export async function verifyRequestUser(request?: Request): Promise<VerifiedUser
   const adminAuth = getFirebaseAdminAuth();
   const cfg = getServerConfig();
 
-  const authHeader = request?.headers.get('authorization') ?? '';
-  if (authHeader.startsWith('Bearer ')) {
-    const idToken = authHeader.slice('Bearer '.length).trim();
-    if (idToken) {
-      try {
-        const decoded = await adminAuth.verifyIdToken(idToken, true);
-        return mapDecodedToken(decoded);
-      } catch {
-        return null;
-      }
+  const authHeader = request?.headers.get('authorization') ?? null;
+  if (authHeader !== null) {
+    const idToken = parseStrictBearerToken(authHeader);
+    if (!idToken) {
+      return null;
+    }
+    try {
+      const decoded = await adminAuth.verifyIdToken(idToken, true);
+      return mapDecodedToken(decoded);
+    } catch {
+      return null;
     }
   }
 

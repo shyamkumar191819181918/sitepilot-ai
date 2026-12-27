@@ -85,17 +85,71 @@ export function formatFirebaseAuthError(error: unknown): string {
   }
 }
 
+export type SignupSyncEvent =
+  | { status: 'completed'; user: User }
+  | { status: 'failed'; user: User; code: string; message: string };
+
+type SignupSyncListener = (event: SignupSyncEvent) => void;
+
+let activeSignupCount = 0;
+const signupSyncListeners = new Set<SignupSyncListener>();
+
+export function isSignupSyncPending(): boolean {
+  return activeSignupCount > 0;
+}
+
+export function subscribeSignupComplete(listener: SignupSyncListener): () => void {
+  signupSyncListeners.add(listener);
+  return () => {
+    signupSyncListeners.delete(listener);
+  };
+}
+
 export async function registerWithEmail(params: {
   displayName: string;
   email: string;
   password: string;
 }): Promise<User> {
-  const auth = requireAuth();
-  const credential = await createUserWithEmailAndPassword(auth, params.email, params.password);
-  if (params.displayName.trim()) {
-    await updateProfile(credential.user, { displayName: params.displayName.trim() });
+  let createdUser: User | null = null;
+  let finalEvent: SignupSyncEvent | null = null;
+  activeSignupCount += 1;
+  try {
+    const auth = requireAuth();
+    const credential = await createUserWithEmailAndPassword(auth, params.email, params.password);
+    createdUser = credential.user;
+    const trimmedDisplayName = params.displayName.trim();
+    if (trimmedDisplayName) {
+      await updateProfile(credential.user, { displayName: trimmedDisplayName });
+    }
+    // Force-refresh ID token so updated displayName claim is present before
+    // /api/auth/session bootstraps the PostgreSQL profile row.
+    await credential.user.getIdToken(true);
+    finalEvent = { status: 'completed', user: credential.user };
+    return credential.user;
+  } catch (err) {
+    if (createdUser) {
+      finalEvent = {
+        status: 'failed',
+        user: createdUser,
+        code: 'SIGNUP_PROFILE_SYNC_INCOMPLETE',
+        message:
+          'Your account was created, but finishing profile setup failed. Please refresh or sign in again.',
+      };
+    }
+    throw err;
+  } finally {
+    activeSignupCount = Math.max(0, activeSignupCount - 1);
+    if (finalEvent && activeSignupCount === 0) {
+      const listeners = Array.from(signupSyncListeners);
+      for (const listener of listeners) {
+        try {
+          listener(finalEvent);
+        } catch {
+          // Ensure a listener exception never breaks cleanup or masks the signup result.
+        }
+      }
+    }
   }
-  return credential.user;
 }
 
 export async function loginWithEmail(params: {

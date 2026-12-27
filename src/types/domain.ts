@@ -18,11 +18,11 @@ export type FixProposalStatus =
   | 'FAILED';
 
 export interface ProfileRecord {
-  id: string; // Firebase Auth UID
-  email: string | null;
+  id: string; // Firebase Auth UID (TEXT primary key)
   displayName: string | null;
   createdAt: string;
   updatedAt: string;
+  archivedAt: string | null;
 }
 
 export interface SiteRecord {
