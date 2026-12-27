@@ -32,6 +32,7 @@ export interface SiteRecord {
   canonicalUrl: string;
   createdAt: string;
   updatedAt: string;
+  archivedAt: string | null;
 }
 
 export interface ScanRecord {

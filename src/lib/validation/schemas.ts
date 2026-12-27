@@ -42,20 +42,48 @@ export const publicUrlField = z.string().superRefine((val, ctx) => {
   }
 });
 
-export const createSiteSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(2, 'Enter a project name (at least 2 characters).')
-    .max(100, 'Project name must be 100 characters or fewer.'),
-  url: publicUrlField,
-});
+const SITE_CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
+
+const siteNameField = z
+  .string()
+  .superRefine((val, ctx) => {
+    if (SITE_CONTROL_CHAR_PATTERN.test(val)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Project name must not contain control characters.',
+      });
+      return;
+    }
+    const trimmed = val.trim();
+    if (trimmed.length < 2) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Enter a project name (at least 2 characters).',
+      });
+      return;
+    }
+    if (trimmed.length > 100) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Project name must be 100 characters or fewer.',
+      });
+    }
+  })
+  .transform((val) => val.trim());
+
+export const createSiteSchema = z
+  .object({
+    name: siteNameField,
+    url: publicUrlField,
+  })
+  .strict();
 
 export const updateSiteSchema = z
   .object({
-    name: z.string().trim().min(2).max(100).optional(),
+    name: siteNameField.optional(),
     url: publicUrlField.optional(),
   })
+  .strict()
   .refine((data) => data.name !== undefined || data.url !== undefined, {
     message: 'Provide at least one field to update.',
   });
